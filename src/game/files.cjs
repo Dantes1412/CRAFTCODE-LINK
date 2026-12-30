@@ -196,8 +196,14 @@ class GameFiles{
   }
   checkItem(item,reader){
     const r=this.room,p=member(r,reader),author=member(r,item?.device);
-    if(!p||!author||this.items.get(item?.id)!==item||!item||item.withdrawn||item.offline||!item.audience.has(reader)||
-      item.audience.get(reader)!==p.ticket||this.s.blocked(p.id)||this.s.blocked(author.id)||this.s.paused||this.s.strict)throw unavailable();
+    // The host owns admission tickets and keeps the audience snapshot taken when
+    // an attachment was published. Guests receive rosters without tickets, so
+    // their local snapshot cannot include a member whose roster update arrived
+    // after the offer. The host is the authority for relayed reads, and the
+    // guest source only checks that the reader is still a current room seat.
+    if(!p||!author||this.items.get(item?.id)!==item||!item||item.withdrawn||item.offline||
+      this.s.blocked(p.id)||this.s.blocked(author.id)||this.s.paused||this.s.strict)throw unavailable();
+    if(r.host&&(!item.audience.has(reader)||item.audience.get(reader)!==p.ticket))throw unavailable();
   }
   async read(item,reader,token,pos,chunk=false,signal){
     this.checkItem(item,reader);

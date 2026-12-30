@@ -20,7 +20,7 @@ const validOffer=(record,row)=>row?.live&&same(record.meta,row)&&row.author===re
 class GroupRecovery{
   constructor(files){
     this.files=files;this.groups=files.groups;this.io=files.io;
-    this.retry=new Map();this.opening=new Set();this.pending=false;
+    this.retry=new Map();this.opening=new Set();this.pending=false;this.timer=null;
     this.rechecked=new WeakMap();
   }
   get records(){return this.groups.store.transfers;}
@@ -127,12 +127,21 @@ class GroupRecovery{
     this.pending=true;
     queueMicrotask(()=>{this.pending=false;this.run();});
   }
+  schedule(){
+    if(this.timer)return;
+    const now=Date.now();let next=Infinity;
+    for(const [key,at] of this.retry)if(at>now)next=Math.min(next,at);
+    if(!Number.isFinite(next))return;
+    this.timer=setTimeout(()=>{this.timer=null;this.wake();},Math.max(1,next-now));
+    this.timer.unref?.();
+  }
   run(){
     const files=this.files;
     if(!this.groups.active||this.groups.s.paused||this.groups.s.strict||this.groups.s.hidden)return;
     for(const row of [...this.records.values()]){
       const {key,meta,group,channel}=row;
-      if(this.opening.has(key)||files.tasks.has(meta.id)||this.retry.get(key)>Date.now())continue;
+      const retryAt=this.retry.get(key);
+      if(this.opening.has(key)||files.tasks.has(meta.id)||retryAt>Date.now())continue;
       if(!files.transferContext(row)){this.release(row);continue;}
       const own=this.groups.authority(group);
       const link=own?null:this.groups.link(row.scopeOwner,row.scopeDevice);
@@ -157,8 +166,11 @@ class GroupRecovery{
       }else continue;
       this.retry.set(key,Date.now()+5000);
       this.opening.add(key);
-      files.track(job.catch(()=>{}).finally(()=>{this.opening.delete(key);}));
+      files.track(job.catch(()=>{}).finally(()=>{this.opening.delete(key);this.schedule();}));
     }
+    // A delayed reconnect calls wake() while the 5 s guard is still active;
+    // retry without another external event once the current guard expires.
+    this.schedule();
   }
   async begin(t,row,resume,check){
     const room='Group-'+t.group;

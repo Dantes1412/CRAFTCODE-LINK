@@ -47,7 +47,7 @@ class GroupFiles{
       },()=>groups.s.fileBudget);
     this.handoff=new GroupFileHandoff(this);
   }
-  start(){this.recovery.retry.clear();this.wake();}
+  start(){clearTimeout(this.recovery.timer);this.recovery.timer=null;this.recovery.retry.clear();this.wake();}
   wake(){this.recovery.wake();}
   clearDownloads(){return this.recovery.clearDownloads();}
   clearChannel(group,channel){

@@ -12,6 +12,36 @@ async function until(fn){
   for(let i=0;i<800;i++){if(await fn())return;await new Promise(r=>setTimeout(r,10));}
   throw Error('Condition timed out');
 }
+test('guest source accepts a newly seated reader while the host keeps the published ticket snapshot',async t=>{
+  const meta={name:'race.bin',size:4,sha:'0'.repeat(64)};
+  const host={id:'host',device:'host-dev',ticket:randomUUID()},alice={id:'alice',device:'alice-dev',ticket:undefined};
+  const bob={id:'bob',device:'bob-dev',ticket:randomUUID()};
+  // Alice published before her roster update with Bob arrived; Bob is admitted
+  // by the host and then requests a relayed read from Alice.
+  const room={id:randomUUID(),host:false,owner:host,ticket:randomUUID(),messages:[],roster:[host,alice]};
+  const game={active:room,link:()=>undefined,append(entry){room.messages.push(entry);}};
+  const files=new GameFiles({me:alice,game,blocked:()=>false,update(){}},{downloads:()=>os.tmpdir()});
+  files.reconcile();
+  t.after(async()=>{game.active=null;files.reconcile();await Promise.all(files.work);});
+  const item=files.add(alice,randomUUID(),meta,'',Date.now());
+  room.roster.push({...bob,ticket:undefined});
+  assert.doesNotThrow(()=>files.checkItem(item,bob.device),'host-authorized current seat may read a guest source');
+  files.s.blocked=id=>id===bob.id;
+  assert.throws(()=>files.checkItem(item,bob.device),'blocked reader stays denied');
+  files.s.blocked=()=>false;
+
+  const hostRoom={id:randomUUID(),host:true,messages:[],roster:[host,alice]};
+  const hostGame={active:hostRoom,link:()=>undefined,append(entry){hostRoom.messages.push(entry);}};
+  const hostFiles=new GameFiles({me:host,game:hostGame,blocked:()=>false,update(){}},{downloads:()=>os.tmpdir()});
+  hostFiles.reconcile();
+  t.after(async()=>{hostGame.active=null;hostFiles.reconcile();await Promise.all(hostFiles.work);});
+  const old=hostFiles.add(alice,randomUUID(),meta,'',Date.now());
+  hostRoom.roster.push({...bob,ticket:bob.ticket});
+  assert.throws(()=>hostFiles.checkItem(old,bob.device),'host does not grant an old attachment to a new seat');
+  const fresh=hostFiles.add(alice,randomUUID(),meta,'',Date.now());
+  assert.doesNotThrow(()=>hostFiles.checkItem(fresh,bob.device),'a newly published attachment includes the current ticket');
+});
+
 test('LAN shelf pressure keeps published sources, current downloads and relayed reads alive',async t=>{
   const me={id:'host',device:'local'},peer={id:'peer',device:'guest',ticket:randomUUID()};
   const room={id:randomUUID(),host:true,messages:[],roster:[me,peer]};
