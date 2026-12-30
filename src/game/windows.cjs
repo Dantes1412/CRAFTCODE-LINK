@@ -8,7 +8,7 @@ const {tr} = require('../native-language.cjs');
 
 const setupErrors = new Map([
   ['busy', 'Игровая сеть уже используется другим экземпляром LINK. Завершите ту сессию и повторите попытку.'],
-  ['permission', 'Linux не разрешила создать игровой TUN-интерфейс. Нужны права CAP_NET_ADMIN: запустите LINK от root или выдайте их хелперу bin/linux/link-game.'],
+  ['permission', 'Linux не разрешила создать игровой TUN-интерфейс. Нужны права CAP_NET_ADMIN: выдайте их хелперу link-game (sudo setcap cap_net_admin+ep /usr/lib/craftcode-link/resources/app/bin/linux/link-game) или запустите через polkit/root.'],
   ['tun', 'Linux не создала игровой TUN-интерфейс. Проверьте поддержку TUN в ядре и повторите попытку.'],
   ['stale', 'Windows сохранила адаптер LINK от предыдущей сессии. Восстановите подключение, чтобы снова играть.'],
   ['name-conflict', 'Имя или идентификатор адаптера заняты другим устройством. LINK сохранил настройки этого устройства.'],

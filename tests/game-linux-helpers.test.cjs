@@ -27,19 +27,19 @@ test('linux helper path defaults to bin/linux/link-game and supports an explicit
   assert.equal(linux.helperPath({CRAFTLINK_LINK_GAME_HELPER: override}), path.resolve(override));
 });
 
-test('linux helper arguments mirror the Windows protocol and add repair only when requested', () => {
-  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2'}, 4242, TOKEN), ['10.222.133.2', '4242', TOKEN]);
-  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: false}, 4242, TOKEN), ['10.222.133.2', '4242', TOKEN]);
-  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: 'yes'}, 4242, TOKEN), ['10.222.133.2', '4242', TOKEN]);
-  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: true}, 4242, TOKEN), ['10.222.133.2', '4242', TOKEN, 'repair']);
+test('linux helper arguments keep the HMAC token out of argv and add repair only when requested', () => {
+  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2'}, 4242), ['10.222.133.2', '4242']);
+  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: false}, 4242), ['10.222.133.2', '4242']);
+  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: 'yes'}, 4242), ['10.222.133.2', '4242']);
+  assert.deepEqual(linux.helperArgs({ip: '10.222.133.2', repair: true}, 4242), ['10.222.133.2', '4242', 'repair']);
 });
 
-test('linux launch starts the chosen helper through supervise without a shell', async () => {
+test('linux launch starts the chosen helper through supervise, sends the token on stdin and passes minimal env', async () => {
   const calls = [];
-  const child = new EventEmitter();
+  const child = Object.assign(new EventEmitter(), {stdin: {data: '', end(value) { this.data += value; }}});
   const options = {ip: '10.222.133.2', repair: true};
   const helper = path.join(os.tmpdir(), 'craftlink-opt', 'link-game');
-  const env = {PATH: '/usr/bin', CRAFTLINK_LINK_GAME_HELPER: helper};
+  const env = {PATH: '/usr/bin', SECRET_TOKEN: 'must-not-leak', CRAFTLINK_LINK_GAME_HELPER: helper};
   let supervised;
   const adapter = {close() {}};
   const result = await linux.launch(options, (receivedOptions, startHelper) => {
@@ -56,9 +56,10 @@ test('linux launch starts the chosen helper through supervise without a shell', 
   assert.equal(calls[0], path.resolve(helper));
   assert.deepEqual(calls[1], {
     file: path.resolve(helper),
-    args: ['10.222.133.2', '5555', TOKEN, 'repair'],
-    settings: {shell: false, windowsHide: true, stdio: 'ignore', env},
+    args: ['10.222.133.2', '5555', 'repair'],
+    settings: {shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'], env: {PATH: '/usr/bin'}},
   });
+  assert.equal(child.stdin.data, TOKEN + '\n');
   assert.equal(calls[2], child);
 });
 
@@ -133,7 +134,7 @@ async function expectSetupError(code, pattern) {
   await cancel();
 }
 
-test('authenticated Linux setup failures carry clear Russian messages', async () => {
+test('authenticated Linux setup failures carry clear Russian messages', {timeout:5000}, async () => {
   await expectSetupError('permission', /CAP_NET_ADMIN/);
   await expectSetupError('tun', /TUN-интерфейс/);
 });

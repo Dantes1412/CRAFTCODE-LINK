@@ -385,11 +385,13 @@ Diag ZIP: имя, complete, sha256sum -c, redaction: найдено/не най�
 | --- | --- | --- |
 | A-01 запуск/профиль/keystore | **PASS** | профили `pkgfinal`, `AppImage`, `smoke6`; `link-direct-v1.bin` 0600; AI/диагностика 0600 |
 | A-02 дружба/онлайн | **PASS** | `state=friend`, `status=online`, маршрут `lan`, оба видят `near` |
-| A-03 чат | **PASS** | `L2W smoke…` доставлено, `W2L smoke…` получено (обе стороны) |
-| A-04 файлы | **PASS** | `linux-pkg.txt` 28 Б сохранён на .40; `windows-pkg.txt` 30 Б сохранён на .250, SHA-256 `8877ce8f…` |
-| A-05 звонок/экран | **PASS** | обе стороны 1920×1080 VP8 29–30 FPS, direct UDP, RTT 3–16 мс |
-| A-05 системный звук | **PASS** | Linux→Win: tx 127 кбит/с, rx jitter 10 мс/buffer 94 мс/concealed 0; Win→Linux: tx 192–194 кбит/с, rx jitter 10 мс/buffer 36 мс/concealed 0 |
-| A-06 голос/микрофон .250 | **NOT TESTED** | физический микрофон на .250 не проверялся; системный звук — PASS |
+| Личный чат .40↔.250 (A-02) | **PASS** | `L2W smoke…` доставлено, `W2L smoke…` получено (обе стороны) |
+| Личные файлы .40↔.250 (A-06) | **PASS** | `linux-pkg.txt` 28 Б сохранён на .40; `windows-pkg.txt` 30 Б сохранён на .250, SHA-256 `8877ce8f…` |
+| Звонок и демонстрация экрана (A-04/A-05) | **PASS** | обе стороны 1920×1080 VP8 29–30 FPS, direct UDP, RTT 3–16 мс |
+| Системный звук демонстрации | **PASS** | Linux→Win: tx 127 кбит/с, rx jitter 10 мс/buffer 94 мс/concealed 0; Win→Linux: tx 192–194 кбит/с, rx jitter 10 мс/buffer 36 мс/concealed 0 |
+| Голос/микрофон .250 (A-04) | **NOT TESTED** | физический микрофон на .250 не проверялся; системный звук — PASS |
+| Группы/групповые файлы (A-03) | **NOT TESTED в этой сессии** | код групп/файлов покрыт unit-тестами (`group-files`), кросс-платформенный сценарий групп в этой сессии не прогонялся |
+| A-08 справка/ролики | **ЧАСТИЧНО** | `docs/LINUX_RU.md` обновлён; встроенная справка/ролики ещё содержат Windows-инструкции (оверлей Shift+Ё, «игровая сеть Windows») — см. ограничения |
 | A-07 диагностика/redaction/ZIP | **PASS** | записи start/marker/stop, `complete:true`, `dropped:0`, файлы 0600; AI-отчёт без путей/IP |
 | A-07 AI-диагностика | **PASS** | реальный `opencode run` на .250, correlation ID, root cause, авто-фикс и аудит; автотриггеры покрыты тестами |
 | MVP-2 Remote Play (реакция игры) | **NOT TESTED (E2E)** | uinput-хелпер + ядро + обёртка проверены на .250; полный сценарий .40→.250 через UI не автоматизирован |

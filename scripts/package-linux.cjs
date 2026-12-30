@@ -66,11 +66,19 @@ Runtime notes (Linux):
   - The launcher passes --craftlink-profile=default so the profile lives in
     ~/.config/CRAFTCODE LINK/profiles/default and the app never tries to create
     a writable "CRAFTCODE LINK Data" folder next to a read-only /usr/lib or /opt install.
-  - The launcher never disables Chromium's sandbox implicitly: user namespaces
-    (Arch/Omarchy) are used when chrome-sandbox is not setuid root. Pass
-    --no-sandbox explicitly only on systems that block user namespaces.
+  - The launcher never adds --no-sandbox implicitly: user namespaces
+    (Arch/Omarchy) are used when chrome-sandbox is not setuid root (or is
+    root-owned 4755 in the installed package). Pass --no-sandbox explicitly
+    only on systems that block unprivileged user namespaces.
   - Wayland/Hyprland: --ozone-platform-hint=auto unless --ozone-platform= is given.
+  - Pinned Electron 45.2.3 x64 binary SHA-256 and bundled Go helper hashes are
+    verified and recorded in BUILD-INFO.json / SHA256SUMS.txt.
 `;
+
+// Official Electron 45.2.3 linux-x64 binary (verified on .250).
+const ELECTRON_BINARY_SHA256 = Object.freeze({
+  '45.2.3': Object.freeze({ x64: '63c681d208685f80f19cda46764d9f123a788fd8dccdb8ab7970dd7a2935b82f' }),
+});
 
 function parseArgs(argv) {
   const options = { output: undefined, appdir: undefined, arch: 'x64', electronDist: undefined, requireElectron: false, requireLinuxHelpers: false, force: false };
@@ -112,7 +120,13 @@ async function copyProductionDependencies(applicationDirectory) {
   const copied = new Set();
   const expected = Object.entries(lock.packages)
     .filter(([key, meta]) => key && !meta.dev)
-    .map(([key, meta]) => ({ key, name: key.replace(/^node_modules\//, ''), version: meta.version }));
+    .map(([key, meta]) => ({
+      key,
+      // Nested lock keys look like node_modules/a/node_modules/b; copied ids
+      // use the package name, not the full lock path.
+      name: meta.name || key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length),
+      version: meta.version,
+    }));
 
   async function copyDependency(name, parentDirectory) {
     // Walk node_modules like Node's resolver. Do not require.resolve the
@@ -243,7 +257,11 @@ exec "$EXECUTABLE" "$APP_PATH" "\${EXTRA[@]}" "$@"
 }
 
 function desktopContent(source) {
-  return source.replace(/^Exec=.*$/m, 'Exec=AppRun %U').replace(/^TryExec=.*$/m, 'TryExec=AppRun');
+  // AppRun is the AppImage entry point and is resolved by appimagetool when
+  // integrating; TryExec must not point at a relative AppRun path (desktop
+  // entry spec expects an executable name or absolute path). Keep
+  // TryExec=craftcode-link from the source desktop file.
+  return source.replace(/^Exec=.*$/m, 'Exec=AppRun %U');
 }
 
 // AppDir uses symlinks (.DirIcon, AppRun). On Windows hosts symlink creation may
@@ -339,6 +357,15 @@ async function main() {
     process.stdout.write(`WARNING: Linux helpers not bundled (missing: ${missingHelpers.join(', ')}).\n`);
   }
 
+  // Static Go helpers link Go/Go-x-net runtime code; ship their license texts.
+  for (const name of ['Go-LICENSE.txt', 'Go-PATENTS.txt', 'Go-x-net-LICENSE.txt']) {
+    const source = path.join(root, 'licenses', name);
+    if (fs.existsSync(source)) {
+      await fsp.mkdir(path.join(payloadRoot, 'licenses'), { recursive: true });
+      await fsp.copyFile(source, path.join(payloadRoot, 'licenses', name));
+    }
+  }
+
   const desktopSource = path.join(root, 'packaging', 'linux', 'craftcode-link.desktop');
   const iconSource = path.join(root, 'src', 'renderer', 'assets', 'craftlink.png');
   const desktop = await fsp.readFile(desktopSource, 'utf8');
@@ -355,6 +382,13 @@ async function main() {
     if (!fs.existsSync(binary)) throw new Error(`Electron binary missing in ${electronDist}.`);
     await fsp.chmod(binary, 0o755);
     electronBinaryHash = await sha256(binary);
+    const pinned = ELECTRON_BINARY_SHA256[electronVersion]?.[options.arch];
+    if (!pinned) {
+      throw new Error(`No pinned Electron binary SHA-256 for ${electronVersion} ${options.arch}; verify the official binary and update ELECTRON_BINARY_SHA256.`);
+    }
+    if (electronBinaryHash !== pinned) {
+      throw new Error(`Electron binary SHA-256 mismatch: ${electronBinaryHash} (expected ${pinned}).`);
+    }
     const sandbox = path.join(runtimeTarget, 'chrome-sandbox');
     // On Windows hosts setuid cannot be set; the launcher detects this at runtime.
     process.stdout.write(`Electron runtime copied from ${electronDist} (SHA-256: ${electronBinaryHash})\n`);
@@ -407,11 +441,16 @@ async function main() {
     linuxHelpers,
     profile: '~/.config/CRAFTCODE LINK/profiles/default (launcher passes --craftlink-profile=default)',
     updateChecks: 'Windows-only installer checks are not supported on Linux; update manually.',
-    notes: 'Wayland/Hyprland via --ozone-platform-hint=auto and XDG portals; --no-sandbox when chrome-sandbox is not setuid root. See docs/LINUX_RU.md.',
-    builtAt: new Date().toISOString(),
+    notes: 'Wayland/Hyprland via --ozone-platform-hint=auto and XDG portals; Chromium uses chrome-sandbox/user namespaces and the launcher never adds --no-sandbox implicitly. See docs/LINUX_RU.md.',
     signedByCRAFTCODE: false,
   };
   await fsp.writeFile(path.join(payloadRoot, 'BUILD-INFO.json'), JSON.stringify(manifest, null, 2) + '\n');
+
+  const checksumLines = [];
+  if (electronBinaryHash) checksumLines.push(`${electronBinaryHash}  electron/electron`);
+  for (const [name, digest] of Object.entries(linuxHelpers)) checksumLines.push(`${digest}  resources/app/bin/linux/${name}`);
+  checksumLines.push(`${await sha256(path.join(appDirectory, 'package.json'))}  resources/app/package.json`);
+  await fsp.writeFile(path.join(payloadRoot, 'SHA256SUMS.txt'), checksumLines.join('\n') + '\n');
   process.stdout.write(`Linux ${isAppDir ? 'AppDir' : 'portable'} payload ready: ${targetToCheck}\n`);
   process.stdout.write(`Launcher: ${launcherPath}\n`);
 }

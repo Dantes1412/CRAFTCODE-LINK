@@ -1581,11 +1581,14 @@ function renderSoundChoice(){
   const toggle=$('withSystemAudio');
   toggle.disabled=state.captureBusy||!available||unavailable;
   if(unavailable)toggle.checked=false;
-  $('captureSoundTitle').textContent=scoped?tr('Звук приложения'):tr('Звук компьютера');
+  $('captureSoundTitle').textContent=scoped?tr('Звук приложения'):linux?tr('Звук системы'):tr('Звук компьютера');
   $('captureSoundHint').textContent=!available?tr('На этой системе доступен показ без звука компьютера. Микрофон работает отдельно.'):
     unavailable?tr('Не удалось проверить окно. Можно показать его без звука или выбрать другое окно.'):
     scoped?tr('Будут слышны все окна и дочерние процессы этого приложения. Микрофон управляется отдельно.'):
     tr('Игры, музыка и другие приложения. Голоса из звонка исключаются.');
+  if(linux)$('captureSoundHint').textContent=available?
+    tr('Весь звук устройства по умолчанию через PipeWire/PulseAudio monitor; звук самого LINK тоже может попасть в захват. Микрофон работает отдельно.'):
+    tr('Не найден parec (PipeWire/PulseAudio monitor). Установите libpulse/pipewire-pulse или выключите системный звук.');
 }
 function renderChoice() {
   const camera=state.sourceType==='camera';

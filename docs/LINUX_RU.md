@@ -38,7 +38,7 @@ PipeWire 1.6.12, `xdg-desktop-portal-hyprland`.
 | Node.js | >= 22.12 (на .250: `mise use -g node@26`, v26.15.1) |
 | Системный звук | PipeWire/PulseAudio + `parec` (Arch: `libpulse`/`pulseaudio-utils`; на .250 `/usr/bin/parec`) |
 | Захват экрана | `xdg-desktop-portal`, `xdg-desktop-portal-hyprland`, `pipewire` |
-| Ввод Remote Play | `/dev/uinput`, доступ пользователю (udev `uaccess` на активном seat или группа `input`) |
+| Ввод Remote Play | `/dev/uinput`, доступ пользователю через udev `uaccess` на активном seat (членство в группе `input` не требуется и не рекомендуется) |
 | Игровая LAN | `/dev/net/tun` (модуль `tun`), `CAP_NET_ADMIN` для `link-game` (`setcap`/root) |
 | Сборка | `go` (Arch: пакет `go`), `npm`/`nodejs`, `makepkg` для PKGBUILD |
 
@@ -155,15 +155,24 @@ Windows) на Linux не реализован; в UI на Linux использу
 ### 4.2. Remote Play / uinput
 
 - `/dev/uinput` на .250 доступен пользователю `omarchy` через ACL (`uaccess`,
-  `crw-rw----+ root input`). Для постоянной настройки без активного seat:
+  `crw-rw----+ root input`). Для постоянного правила используйте только
+  `uaccess` (не `GROUP="input"` и не `usermod -aG input`: группа `input` даёт
+  чтение всех `/dev/input/event*`, то есть фактически кейлоггер всей системы):
   ```bash
-  echo 'KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input"' | \
+  echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess"' | \
     sudo tee /etc/udev/rules.d/70-craftlink-uinput.rules
-  sudo usermod -aG input "$USER"   # перелогиниться
+  sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
   ```
 - `link-input` создаёт временные `CRAFTCODE LINK Keyboard / Mouse / Gamepad`;
   при EOF/ошибке уничтожает их (`UI_DEV_DESTROY`). Root не нужен, `ydotoold`
   не требуется.
+- **Важно:** на Linux Remote Play не привязан к HWND/окну (Wayland-портал не
+  выдаёт его координаты и фокус). Ввод действует на **текущее активное окно/
+  рабочий стол**, а текстовый ввод и адресная строка в Linux-обёртке
+  **запрещены** (нельзя печатать в пароли/терминал). Выдавайте управление
+  только доверенному другу, держите игру в фокусе и останавливайте управление
+  кнопкой в панели LINK; не используйте Remote Play на рабочем столе с
+  секретами.
 - `availableSeatsLinux` возвращает `turn` при доступном хелпере и `/dev/uinput`.
 - Ограничения: абсолютные координаты мыши нормализованы на весь рабочий стол
   (не на окно игры, без захвата/скрытия курсора); кириллица в текстовом вводе
@@ -218,11 +227,14 @@ Windows) на Linux не реализован; в UI на Linux использу
   <короткое сообщение с correlation ID>`, без `--auto` и без shell),
   `omarchy` (`omarchy agent prompt`, только вручную/по настройке, промпт в
   argv), `custom` (команда из env `CRAFTLINK_AI_DIAG_CMD` или локального
-  `settings.json`, промпт через stdin). Временный файл создаётся в приватном
-  каталоге вне профиля и удаляется после запуска.
+  `settings.json`, промпт через stdin). Временный файл для `--file` создаётся
+  в приватном каталоге вне профиля и удаляется после запуска.
 - Результат сохраняется в `<profile>/reports/ai/LINK_AI_<ts>_<corr>.md`
-  (`0600`), туда же `context-<corr>.txt`, `settings.json`, `state.json`,
-  `audit.jsonl` — все `0600`, каталог `0700`.
+  (`0600`), туда же `context-<corr>.txt` (отредактированная сводка, остаётся
+  для аудита), `settings.json`, `state.json`, `audit.jsonl` — все `0600`,
+  каталог `0700`. Автоматической ротации/очистки этих файлов пока нет:
+  удаляйте их вручную при необходимости; кнопка «Очистить вывод» очищает
+  только поле на экране.
 - Автотриггеры (`auto` по умолчанию **выключен** — явное согласие чекбоксом
   «Автозапуск при сбоях»):
   `INPUT_STOPPED`, `SCREEN_FROZEN`, `AUDIO_ISSUE` (маркеры диагностики,
@@ -236,7 +248,9 @@ Windows) на Linux не реализован; в UI на Linux использу
   `SCREEN_FROZEN` → `clear-stale-capture-selection`, `AUDIO_ISSUE` →
   `clear-stale-audio-grant`; лимит 15 минут на код и 2 фикса в час; каждый
   результат пишется в `audit.jsonl`. LINK **не выполняет команды из ответа AI**
-  и не даёт AI-агенту `sudo`/сетевые/системные права.
+  и не выдаёт агенту `sudo`; сам локальный CLI работает с правами вашего
+  пользователя (включая сеть) и может отправить отредактированную сводку
+  настроенной в нём модели — включайте AI-диагностику осознанно.
 - Проверено на .250 (установленный пакет, профиль `pkgfinal`): реальный
   `opencode run` через кнопку вернул отчёт с `ROOT CAUSE/EVIDENCE/...`,
   `correlationId=5667b782-45a9-4b7a-9395-9fb96302170b`, авто-фикс

@@ -25,7 +25,7 @@ function available(){
   const file=helperPath();
   try{fs.accessSync(file,fs.constants.X_OK);}
   catch{return {ok:false,reason:'helper-missing',path:file};}
-  try{fs.accessSync(UINPUT,fs.constants.R_OK|fs.constants.W_OK);}
+  try{fs.accessSync(UINPUT,fs.constants.W_OK);}
   catch(error){
     const denied=error?.code==='EACCES'||error?.code==='EPERM';
     return {ok:false,reason:denied?'permission':'missing',path:file};
@@ -70,6 +70,11 @@ function releaseAfterCrash(launch,target,request){
 
 function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,...other},spawnImpl=spawn){
   return new Promise((resolve,reject)=>{
+    // Linux uinput cannot verify that the active desktop window belongs to the
+    // captured game. Refuse typing/address-bar grants (which could type into a
+    // password prompt or terminal); pointer/action seats remain explicitly
+    // local-consent and are documented as acting on the active window/desktop.
+    if(text||addressBar)return reject(Error('unsupported'));
     if(!signal||signal.aborted||!validTarget(target)||!grantable(mode,slot)||(mode==='xbox')!==xbox||xbox&&typeof trackClose!=='function'||Object.keys(other).length||
        typeof windowFrame!=='boolean'||windowFrame&&mode!=='pointer'&&mode!=='both'||typeof text!=='boolean'||
        typeof addressBar!=='boolean'||addressBar&&!text||

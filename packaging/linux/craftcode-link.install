@@ -1,0 +1,22 @@
+post_install() {
+  local helper="/usr/lib/craftcode-link/resources/app/bin/linux/link-game"
+  if [[ -x "$helper" ]] && command -v getcap >/dev/null 2>&1 &&
+     getcap "$helper" 2>/dev/null | grep -q 'cap_net_admin'; then
+    :
+  elif [[ -x "$helper" ]]; then
+    echo "CRAFTCODE LINK: Game LAN TUN helper has no CAP_NET_ADMIN yet."
+    echo "  Grant it explicitly (file capability applies to all local users):"
+    echo "    sudo setcap cap_net_admin+ep $helper"
+    echo "  Or run LINK as root / via polkit; all other features work without it."
+  fi
+  echo "CRAFTCODE LINK: Remote Play uinput needs /dev/uinput access (uaccess ACL or input group)."
+  echo "  System sound needs parec (libpulse) and a running PipeWire/PulseAudio server."
+}
+
+post_upgrade() {
+  post_install
+}
+
+post_remove() {
+  :
+}

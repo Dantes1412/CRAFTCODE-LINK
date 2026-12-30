@@ -2415,5 +2415,18 @@
   "Копировать отчёт": "Copy report",
   "Очистить": "Clear",
   "Автозапуск при сбоях": "Run automatically on failures",
-  "Не чаще одного раза в 10 минут на код причины и до 3 запусков в час. Авто-исправления — только из списка безопасных действий с записью в аудит.": "At most once per 10 minutes per reason code and up to 3 runs per hour. Auto-fixes are limited to the safe allowlist and written to the audit log."
+  "Не чаще одного раза в 10 минут на код причины и до 3 запусков в час. Авто-исправления — только из списка безопасных действий с записью в аудит.": "At most once per 10 minutes per reason code and up to 3 runs per hour. Auto-fixes are limited to the safe allowlist and written to the audit log.",
+  "Переписка, нажатия клавиш, звук и изображение не записываются. LINK ничего не отправляет автоматически, пока вы не нажмёте «AI-диагностика» или не включите «Автозапуск при сбоях» (по умолчанию выключен).": "Chats, keystrokes, audio and video are not recorded. LINK sends nothing automatically until you press AI diagnostics or enable Run automatically on failures (off by default).",
+  "Локальный CLI-агент (opencode, omarchy или своя команда CRAFTLINK_AI_DIAG_CMD) разберёт последний сохранённый отчёт: причину сбоя и безопасные шаги. ZIP агенту не передаётся: только отредактированная сводка без путей, имён и адресов; CLI может отправить её настроенной модели. «Автозапуск при сбоях» по умолчанию выключен; отчёт сохраняется на этом ПК.": "A local CLI agent (opencode, omarchy or your CRAFTLINK_AI_DIAG_CMD command) reviews the latest saved report: root cause and safe next steps. The ZIP is not passed to the agent: only a redacted summary without paths, names or addresses is sent, and the CLI may forward it to its configured model. Run automatically on failures is off by default; the report stays on this PC.",
+  "Очистить вывод": "Clear output",
+  "Весь звук устройства по умолчанию через PipeWire/PulseAudio monitor; звук самого LINK тоже может попасть в захват. Микрофон работает отдельно.": "All output of the default device via the PipeWire/PulseAudio monitor; LINK's own audio may also be captured. The microphone works separately.",
+  "Не найден parec (PipeWire/PulseAudio monitor). Установите libpulse/pipewire-pulse или выключите системный звук.": "parec (PipeWire/PulseAudio monitor) was not found. Install libpulse/pipewire-pulse or turn system audio off.",
+  "Включить игровую сеть": "Enable game network",
+  "Локальная игровая сеть включена": "Local game network enabled",
+  "Система отклонила привязку диагностического порта. Повторите проверку.": "The system refused to bind the diagnostic port. Retry the check.",
+  "Игровая сеть включена. Теперь можно открыть список LAN-серверов в игре.": "Game network enabled. You can now open the LAN server list in the game.",
+  "Ожидаем включения игровой сети…": "Waiting for the game network…",
+  "Чат доступен. Для игры включите игровую сеть на своём ПК.": "Chat is available. Enable the game network on your PC to play.",
+  "Звук системы": "System audio",
+  "Вывод очищен. Сохранённый файл отчёта остался на диске.": "Output cleared. The saved report file remains on disk."
 }

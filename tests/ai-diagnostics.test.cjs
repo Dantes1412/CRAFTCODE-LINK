@@ -131,11 +131,15 @@ test('redaction removes paths, IPs, emails, tokens and secrets without breaking 
     'ipv4=192.168.10.25 loop=127.0.0.1 ipv6=2001:db8::1 loop6=::1 mac=AA:BB:CC:DD:EE:FF',
     'mail=alice@example.com password=hunter2 token=abc123secret Bearer abc.def.ghi',
     `jwt=${jwt} key=sk-live1234567890 restore=CCF1:AbCdEf123456`,
+    'json={"token":"jsonsecret123","password":"hunter2","api_key":"abc"}',
+    'home=~/.config/CRAFTCODE LINK/private.json env=$HOME/.ssh/id_ed25519',
+    'url=https://user:urlpass@example.org/path?access_token=querysecret',
     'time=2026-12-30T12:34:56.789Z'
   ].join('\n');
   const out=redact(input);
   for(const leak of ['/home/alice','My Secret','file name.txt','with space','/tmp/link','/Users/carol','/tmp/link','C:\\Users\\Bob','\\\\fileserver','192.168.10.25','127.0.0.1',
-    '2001:db8::1','::1','AA:BB:CC:DD:EE:FF','alice@example.com','hunter2','abc123secret','abc.def.ghi',jwt,'sk-live1234567890','CCF1:AbCdEf123456']){
+    '2001:db8::1','::1','AA:BB:CC:DD:EE:FF','alice@example.com','hunter2','abc123secret','abc.def.ghi',jwt,'sk-live1234567890','CCF1:AbCdEf123456',
+    'jsonsecret123','~/.config','$HOME/.ssh','urlpass','querysecret']){
     assert(!out.includes(leak),`leaked ${leak}\n${out}`);
   }
   assert(out.includes('[REDACTED]'));
@@ -271,11 +275,15 @@ test('concurrent runs are single-flight and status reflects an active run',async
   assert.equal(second.ok,true);
   assert.equal(first.correlationId,second.correlationId);
 
-  const spawn2=fakeSpawn({delay:()=>new Promise(resolve=>setTimeout(resolve,40)),stdout:OK_ANSWER});
+  const spawn2=fakeSpawn({delay:()=>new Promise(resolve=>setTimeout(resolve,120)),stdout:OK_ANSWER});
   const secondRun=await makeAI(t,{spawn:spawn2});
   const pending=secondRun.ai.command({op:'run',reason:'manual'});
-  await new Promise(resolve=>setTimeout(resolve,5));
-  const during=await secondRun.ai.command({op:'status'});
+  let during=null;
+  for(let i=0;i<60;i++){
+    during=await secondRun.ai.command({op:'status'});
+    if(during.running)break;
+    await new Promise(resolve=>setTimeout(resolve,2));
+  }
   assert.equal(during.running,true);
   const joined=await secondRun.ai.command({op:'run',reason:'manual'});
   const done=await pending;

@@ -733,7 +733,7 @@
               <div><dt id="diagnosticFirstLabel"></dt><dd id="diagnosticFirstIssue"></dd></div>
               <div id="diagnosticLastRow" hidden><dt>Последний сбой</dt><dd id="diagnosticLastIssue"></dd></div>
             </dl>
-            <p class="field-help" id="diagnosticPrivacy">Переписка, нажатия клавиш, звук и изображение не записываются. LINK ничего не отправляет автоматически.</p>
+            <p class="field-help" id="diagnosticPrivacy">Переписка, нажатия клавиш, звук и изображение не записываются. LINK ничего не отправляет автоматически, пока вы не нажмёте «AI-диагностика» или не включите «Автозапуск при сбоях» (по умолчанию выключен).</p>
           </div>
           <p id="diagnosticMessage" role="status" class="field-help" hidden></p>
           <h4>Локальные отчёты</h4>
@@ -750,11 +750,11 @@
             <p class="field-help">LINK хранит до 10 записей за последние 7 дней. Размер каждой ограничен 10 МиБ. Экспортированные ZIP остаются до ручной очистки.</p>
           </details>
           <h4>AI-диагностика</h4>
-          <p class="field-help">Локальный CLI-агент (opencode или omarchy) разберёт последний сохранённый отчёт: причину сбоя и безопасные шаги. Отправляется только отредактированная сводка без путей, имён и адресов; отчёт сохраняется на этом ПК.</p>
+          <p class="field-help">Локальный CLI-агент (opencode, omarchy или своя команда CRAFTLINK_AI_DIAG_CMD) разберёт последний сохранённый отчёт: причину сбоя и безопасные шаги. ZIP агенту не передаётся: только отредактированная сводка без путей, имён и адресов; CLI может отправить её настроенной модели. «Автозапуск при сбоях» по умолчанию выключен; отчёт сохраняется на этом ПК.</p>
           <div class="diagnostic-actions">
             <button type="button" class="button button-primary" id="aiDiagnosticRun">AI-диагностика</button>
             <button type="button" class="button button-secondary" id="aiDiagnosticCopy" disabled>Копировать отчёт</button>
-            <button type="button" class="button button-secondary" id="aiDiagnosticClear" disabled>Очистить</button>
+            <button type="button" class="button button-secondary" id="aiDiagnosticClear" disabled>Очистить вывод</button>
           </div>
           <label class="switch-row" for="aiDiagnosticAuto"><span><strong>Автозапуск при сбоях</strong><small>Не чаще одного раза в 10 минут на код причины и до 3 запусков в час. Авто-исправления — только из списка безопасных действий с записью в аудит.</small></span><input id="aiDiagnosticAuto" type="checkbox"></label>
           <p id="aiDiagnosticStatus" role="status" class="field-help"></p>

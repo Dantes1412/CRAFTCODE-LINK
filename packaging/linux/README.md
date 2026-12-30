@@ -19,10 +19,13 @@
   - `link-route-watch` — подписка на netlink-маршруты (hints);
   - `link-input` — uinput-устройства клавиатуры/мыши/геймпада для Remote Play;
 - bash-launcher `craftcode-link` (`--craftlink-profile=default`,
-  `--ozone-platform-hint=auto`; sandbox включается, если `chrome-sandbox` не
-  root-setuid; `--no-sandbox` только явным аргументом пользователя);
-- `craftcode-link.desktop` (`StartupWMClass=craftcode-link`), иконка,
-  `THIRD-PARTY-NPM.txt`, `BUILD-INFO.json` (хеши Electron и Linux-хелперов).
+  `--ozone-platform-hint=auto`; sandbox через root-setuid `chrome-sandbox` в
+  пакете или user namespaces; launcher никогда не добавляет `--no-sandbox`
+  сам — только явным аргументом пользователя);
+- `craftcode-link.desktop` (`StartupWMClass=craftcode-link`, класс проверен в
+  Hyprland: `hyprctl clients` → `craftcode-link`), иконка,
+  `THIRD-PARTY-NPM.txt`, `BUILD-INFO.json` и `SHA256SUMS.txt` (SHA-256
+  Electron, Linux-хелперов и `package.json`), `licenses/Go-*`.
 
 Windows-хелперы (`bin/*.exe`, WGC, Wintun) в Linux-пакет **не входят**.
 
@@ -40,9 +43,11 @@ node scripts/package-linux.cjs --require-electron --require-linux-helpers
 ./dist/linux/craftcode-link/craftcode-link --ozone-platform=wayland
 ```
 
-Флаги `package-linux.cjs`: `--output <dir>`, `--force`,
+Флаги `package-linux.cjs`: `--output <dir>`, `--force`, `--arch x64`,
 `--electron-dist <dir>`, `--require-electron`, `--appdir <dir>`,
-`--require-linux-helpers`, `--help`.
+`--require-linux-helpers`, `--help`. Скрипт сверяет SHA-256 бинарника
+Electron 45.2.3 x64 с закреплённым
+`63c681d208685f80f19cda46764d9f123a788fd8dccdb8ab7970dd7a2935b82f`.
 
 Если GitHub/Electron недоступен, можно скачать
 `electron-v45.2.3-linux-x64.zip` вручную (через зеркало), проверить SHA-256
@@ -59,18 +64,22 @@ tar --exclude='./node_modules' --exclude='./.git' --exclude='./dist' --exclude='
     -czf /tmp/craftcode-link-0.9.2.tar.gz .
 cp /tmp/craftcode-link-0.9.2.tar.gz packaging/linux/
 cd packaging/linux
+# Полная сборка с тестами (~+133 с); можно --nocheck, если npm test уже прогнан:
 # при необходимости: CRAFTLINK_ELECTRON_DIST=/path/to/electron-v45.2.3-linux-x64
 CRAFTLINK_ELECTRON_DIST="${CRAFTLINK_ELECTRON_DIST:-}" makepkg -f
 # установка (нужен sudo только для pacman -U):
-sudo pacman -U craftcode-link-0.9.2-2-x86_64.pkg.tar.zst
+sudo pacman -U craftcode-link-0.9.2-3-x86_64.pkg.tar.zst
 ```
 
 `makepkg` собирает Go-хелперы (`makedepends=('go')`), запускает `scripts/check.cjs`
 и `npm test` в `check()`, упаковывает `/usr/lib/craftcode-link`,
-симлинк `/usr/bin/craftcode-link`, `.desktop` и иконку. `chrome-sandbox`
+симлинк `/usr/bin/craftcode-link`, `.desktop`, иконку и `.INSTALL` (напоминание
+про `setcap`/`uinput`, не выдаёт права автоматически). `chrome-sandbox`
 устанавливается `4755`. Если `CRAFTLINK_ELECTRON_DIST` пуст, `build()`
-выполняет обычный `npm ci` (Electron скачивается postinstall). `sha256sums`
-для локальной сборки — `SKIP`; для публикации архива укажите реальный SHA-256.
+выполняет обычный `npm ci` (Electron скачивается postinstall). При заданном
+`CRAFTLINK_ELECTRON_DIST` проверяется SHA-256 бинарника Electron. `sha256sums`
+для локальной сборки — `SKIP`; для публикации архива укажите реальный SHA-256 и
+подпишите артефакт.
 
 ## 3. AppImage (AppDir → appimagetool)
 
@@ -79,12 +88,18 @@ cd /path/to/CRAFTCODE-LINK
 node scripts/build-linux-helpers.cjs
 node scripts/package-linux.cjs --require-electron --require-linux-helpers \
   --appdir dist/linux/AppDir
-# appimagetool можно взять из https://github.com/AppImage/appimagetool/releases
-# и запустить распакованным (--appimage-extract -> squashfs-root/AppRun).
-ARCH=x86_64 /path/to/appimagetool --comp zstd \
+# appimagetool и runtime-x86_64 берутся из GitHub AppImage/appimagetool и
+# AppImage/type2-runtime (можно через зеркало). Сам appimagetool — AppImage:
+# без FUSE2 распакуйте его: ./appimagetool.AppImage --appimage-extract,
+# затем запускайте ./squashfs-root/AppRun.
+# runtime-x86_64 скачайте отдельно и передайте через --runtime-file
+# (без него appimagetool пытается скачать runtime и падает на 302).
+ARCH=x86_64 /path/to/squashfs-root/AppRun --no-appstream \
+  --runtime-file /path/to/runtime-x86_64 --comp zstd \
   dist/linux/AppDir dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
 chmod +x dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
 ./dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage --ozone-platform=wayland
+# без FUSE2: --appimage-extract-and-run
 ```
 
 AppImage не сохраняет setuid у `chrome-sandbox`, поэтому Chromium использует
@@ -96,21 +111,32 @@ PKGBUILD. AppImage не подписан (`signedByCRAFTCODE:false`).
 
 ## 4. Права и безопасность
 
-- **Звук системы (PipeWire monitor):** нужен `parec` (Arch: пакет `libpulse`,
-  обычно уже установлен с PipeWire/PulseAudio). Захват идёт с
+Инструменты для AppImage-сборки (не входят в runtime-зависимости):
+`appimagetool` (AppImage, при отсутствии FUSE2 — `--appimage-extract` и запуск
+`squashfs-root/AppRun`), `runtime-x86_64` из `AppImage/type2-runtime`
+(передаётся через `--runtime-file`). Для запуска AppImage на системе без FUSE2
+используйте `--appimage-extract-and-run`. Runtime-зависимости пакета:
+`alsa-lib`, `glib2`, `gtk3`, `libx11`, `mesa`, `nss`; для keyring/ссылок
+полезны `gnome-keyring`, `libsecret`, `xdg-utils`; для `setcap` — `libcap`.
+
+- **Звук системы (PipeWire monitor):** нужен `parec` (на Arch проверено:
+  `/usr/bin/parec` принадлежит пакету `libpulse`; сервер — `pipewire-pulse` или
+  PulseAudio). Захват идёт с
   `@DEFAULT_MONITOR@` (весь системный вывод, кроме микрофона); отдельных
   привилегий не требует. Микрофон — через обычный WebRTC/`getUserMedia`.
 - **uinput (Remote Play):** `/dev/uinput` должен быть доступен пользователю
-  (udev `uaccess` на активном seat или группа `input` + правило
-  `/etc/udev/rules.d/70-craftlink-uinput.rules`:
-  `KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input"` и
-  `usermod -aG input $USER`). Хелпер работает от пользователя и создаёт
-  временные виртуальные устройства; при закрытии/ошибке они уничтожаются.
-  Root не требуется. `ydotoold` для работы LINK не нужен.
+  через udev `uaccess` на активном seat (правило
+  `KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess"`). **Не** добавляйте
+  пользователя в группу `input`: она даёт чтение всех `/dev/input/event*`.
+  Хелпер работает от пользователя и создаёт временные виртуальные устройства;
+  при закрытии/ошибке они уничтожаются. Root не требуется. `ydotoold` для
+  работы LINK не нужен. Ввод на Linux действует на активное окно/экран, а
+  текстовый ввод/адресная строка запрещены (нет привязки к HWND).
 - **Игровая LAN (TUN):** `/dev/net/tun` создаётся модулем ядра `tun` (обычно
   уже загружен). Хелпер `link-game` требует `CAP_NET_ADMIN`. Варианты:
   1. `sudo setcap cap_net_admin+ep /usr/lib/craftcode-link/resources/app/bin/linux/link-game`
-     (после обновления пакета повторять; пакет ставит файл заново);
+     (после обновления пакета повторять — `.INSTALL` напомнит; file capability
+     действует для всех локальных пользователей, выдавайте осознанно);
   2. запуск из-под polkit/root-сервиса (не требуется для базового LINK);
   3. `sudo pacman -S libcap` для `setcap`.
   Хелпер создаёт только непостоянный TUN-интерфейс `craftlink0` с адресом
@@ -122,6 +148,10 @@ PKGBUILD. AppImage не подписан (`signedByCRAFTCODE:false`).
   управление Remote Play доступно из основной панели LINK, а на X11/`gamescope`
   оверлей можно добавить отдельным fallback в будущем. Подробнее —
   `docs/LINUX_RU.md`.
+- **Автозапуск:** в Hyprland добавьте `exec-once = craftcode-link` в
+  `~/.config/hypr/hyprland.conf`. Копирование `.desktop` в
+  `~/.config/autostart/` работает только в DE с XDG autostart (GNOME/KDE и
+  т.п.); Hyprland XDG autostart не читает.
 - **Обновления:** автообновление Windows-установщика на Linux не работает;
   обновляйте пакет через `makepkg`/`pacman` или AppImage вручную.
 

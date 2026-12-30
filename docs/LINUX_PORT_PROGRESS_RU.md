@@ -426,6 +426,82 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
    установленного пакета, и для AppImage).
 5. `opencode`/`omarchy` на .40 отсутствуют — AI-провайдер на Windows не
    проверялся вживую (модуль кросс-платформенный, UI открывается).
-6. `/etc/udev/rules.d` постоянное правило для `uinput` не создавалось: на .250
-   работает ACL `uaccess` для `omarchy`; команда правила приведена в
-   `docs/LINUX_RU.md`.
+6. `/etc/udev/rules.d` постоянное правило `TAG+="uaccess"` для `uinput` не
+   создавалось: на .250 работает ACL `uaccess` для `omarchy`; команда правила
+   приведена в `docs/LINUX_RU.md` (членство в группе `input` не рекомендуется —
+   это доступ к чтению всех устройств ввода). Текстовый ввод/адресная строка
+   Remote Play на Linux запрещены в обёртке; указатель/действия действуют на
+   активное окно/рабочий стол — см. предупреждение в `docs/LINUX_RU.md`.
+
+### 10.9. Ревью субагентов (безопасность, QA, UX, DevOps) и что исправлено
+
+- **Безопасность/приватность:** исправлены HIGH-находки:
+  - TUN-хелпер больше **не получает HMAC-токен в argv**: `src/game/linux.cjs`
+    передаёт его первой строкой в stdin (`stdio:['pipe','ignore','ignore']`),
+    `native/game-lan/main_linux.go` читает токен из stdin (`readToken`),
+    обновлены Go/Node-тесты (старый вызов с токеном в argv теперь отклоняется);
+    окружение хелпера ограничено `PATH`.
+  - Инструкции по `uinput` переписаны на `TAG+="uaccess"` **без** группы
+    `input`/`usermod -aG input` (группа `input` даёт чтение всех устройств
+    ввода); обновлены `docs/LINUX_RU.md`, `packaging/linux/README.md`.
+  - Текстовый ввод и адресная строка Remote Play на Linux **запрещены** в
+    `src/linux/input.cjs` (нельзя печатать в пароли/терминал); остаточный риск
+    управления активным окном/экраном задокументирован в `docs/LINUX_RU.md` и
+    `docs/LINUX_SECURITY_REVIEW_RU.md` §8. Полная привязка к HWND на Wayland
+    не реализована (честный BLOCKER для E2E-приёмки Remote Play).
+  - Redaction AI расширена: JSON-ключи в кавычках (`"token":"..."`),
+    `~/...`, `$HOME/...`, URL `user:pass@`, `sig/auth/code/credential`;
+    добавлены тесты. `docs/LINUX_RU.md` исправлено: CLI работает с правами
+    пользователя и сетью (LINK не выдаёт `sudo`, но не изолирует агент);
+    `context-*.txt` остаётся в профиле `0600` (не удаляется после запуска —
+    задокументировано).
+- **DevOps/упаковка:** исправлены/закрыты HIGH:
+  - имя tar в `docs/LINUX_RU.md` (`craftcode-link-0.9.2.tar.gz`), `pkgrel=3`,
+    обновлены имена пакетов в доках; добавлен `craftcode-link.install`
+    (напоминание про `setcap` без автоматической выдачи прав);
+  - AppImage-инструкция с `--no-appstream --runtime-file` и описанием
+    `appimagetool`/`runtime-x86_64`; `TryExec` в AppDir больше не заменяется
+    на относительный `AppRun`;
+  - убраны устаревшие утверждения об авто-`--no-sandbox` (PKGBUILD,
+    `package-linux.cjs`, `BUILD-INFO.json`);
+  - `package-linux.cjs` проверяет закреплённый SHA-256 бинарника Electron
+    45.2.3 (`63c681d2…`) и пишет `SHA256SUMS.txt`; PKGBUILD проверяет SHA-256
+    при `CRAFTLINK_ELECTRON_DIST`; `builtAt` убран из `BUILD-INFO.json`;
+    копируются лицензии Go; исправлен расчёт ожидаемых вложенных production-
+    пакетов; `--arch x64` добавлен в README;
+  - `check()` в PKGBUILD теперь запускает и `go test ./...` для четырёх
+    Linux-модулей; автозапуск для Hyprland документирован через `exec-once`
+    (XDG autostart — только для GNOME/KDE); `StartupWMClass=craftcode-link`
+    подтверждён `hyprctl clients` (class `craftcode-link`);
+  - уточнено: `/usr/bin/parec` на .250 принадлежит `libpulse` (проверено
+    `pacman -Qo`), `pulseaudio-utils` в Arch отсутствует — `libpulse` оставлен,
+    добавлены optdepends `pipewire-pulse`, `gnome-keyring`, `libsecret`,
+    `libcap`, `xdg-utils`.
+- **QA:** подтвердил 0 fail и отсутствие ослабления Linux-проверок; исправлены
+  тайминги тестов (single-flight 120 мс + опрос running, route-watch 50/50 и
+  120 мс, таймаут 5 с для HMAC-теста Linux setup); `pendingAiMarker`
+  сбрасывается в `closeRoom()`; AI-обёртка проверяет `W_OK` для `/dev/uinput`
+  (как Go `O_WRONLY`).
+- **UX/приёмка:** исправлены ключевые тексты:
+  - дисклеймер диагностики: автоотправки нет, пока не нажата кнопка/не включён
+    «Автозапуск при сбоях» (по умолчанию выключен); AI-текст прямо говорит,
+    что ZIP не передаётся, CLI может отправить сводку модели;
+  - Linux-подсказка звука: весь вывод устройства по умолчанию, звук LINK тоже
+    может попасть; ошибка при отсутствии `parec` — про `libpulse/pipewire-pulse`,
+    а не «только Windows»;
+  - «Включить игровую сеть» без Windows, статус «Локальная игровая сеть
+    включена» (не заявляет матч), нейтральные ошибки привязки порта;
+  - «Очистить вывод» вместо «Очистить» + пояснение, что файл отчёта остаётся;
+    статус AI использует то же имя «Автозапуск при сбоях»;
+  - `docs/LINUX_ACCEPTANCE_RU.md` — исправлены метки сценариев, добавлены
+    честные статусы групп/A-08; `docs/LINUX_TEST_PLAN_RU.md` — итоги L0–L3 и
+    матрица дефектов; `docs/LINUX_RU.md` — предупреждения про Remote Play,
+    звук, AI CLI, установку `uinput`/TUN.
+- **Остаётся честным ограничением/не проверено:** полный E2E Remote Play
+  `.40→.250` (и привязка к окну на Wayland), сквозной матч LAN `.40↔.250`,
+  микрофон .250, а также встроенная справка/ролики, где ещё встречаются
+  Windows-инструкции (оверлей Shift+Ё, «игровая сеть Windows»). Это не
+  скрывается: см. `docs/LINUX_RU.md` §7 и `docs/LINUX_ACCEPTANCE_RU.md`.
+- **Пересборка после исправлений:** коммит с правками ревью — см. `git log`;
+  после него заново собираются `bin/linux` (Go-хелперы), PKGBUILD (`pkgrel=3`,
+  с `go test`), AppImage и Windows `pack:win` (синхронизировать `run-win`).

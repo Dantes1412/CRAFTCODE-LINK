@@ -15,17 +15,24 @@ function helperPath(env = process.env) {
   return path.resolve(__dirname, '../../bin/linux/link-game');
 }
 
-function helperArgs(options, port, token) {
-  return [options.ip, String(port), token, ...(options.repair === true ? ['repair'] : [])];
+function helperArgs(options, port) {
+  // The HMAC token is never put in argv (world-readable /proc/<pid>/cmdline);
+  // launch() writes it to the helper's stdin as the first line.
+  return [options.ip, String(port), ...(options.repair === true ? ['repair'] : [])];
 }
 
 async function launch(options, supervise, {env = process.env, spawn: spawnImpl = spawn, exists = fs.existsSync} = {}) {
   if (typeof supervise !== 'function') supervise = require('./windows.cjs').supervise;
   const helper = helperPath(env);
   if (!exists(helper)) throw Object.assign(Error(tr(HELPER_MISSING)), {code: 'helper-missing'});
-  return supervise(options, (port, token) => spawnImpl(helper, helperArgs(options, port, token), {
-    shell: false, windowsHide: true, stdio: 'ignore', env,
-  }));
+  return supervise(options, (port, token) => {
+    const child = spawnImpl(helper, helperArgs(options, port), {
+      shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
+      env: {PATH: env.PATH || '/usr/bin:/bin'},
+    });
+    if (child?.stdin && typeof child.stdin.end === 'function') child.stdin.end(String(token) + '\n');
+    return child;
+  });
 }
 
 module.exports = {launch, helperPath, helperArgs, HELPER_MISSING};

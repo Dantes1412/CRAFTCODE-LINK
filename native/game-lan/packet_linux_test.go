@@ -58,21 +58,30 @@ func TestLinuxGameUDPPacket(t *testing.T) {
 
 func TestParseLinuxArgs(t *testing.T) {
 	token := strings.Repeat("ab", 32)
-	cfg, err := parseArgs([]string{"link-game", "10.222.133.2", "40000", token})
-	if err != nil || cfg.ip.String() != "10.222.133.2" || cfg.port != 40000 || len(cfg.token) != 32 || cfg.repair {
+	cfg, err := parseArgs([]string{"link-game", "10.222.133.2", "40000"})
+	if err != nil || cfg.ip.String() != "10.222.133.2" || cfg.port != 40000 || cfg.token != nil || cfg.repair {
 		t.Fatalf("unexpected config: %+v err=%v", cfg, err)
 	}
-	cfg, err = parseArgs([]string{"link-game", "10.222.133.2", "40000", token, "repair"})
+	cfg, err = parseArgs([]string{"link-game", "10.222.133.2", "40000", "repair"})
 	if err != nil || !cfg.repair {
 		t.Fatalf("repair argument not accepted: %+v err=%v", cfg, err)
 	}
+	got, err := readToken(strings.NewReader(token + "\n"))
+	if err != nil || len(got) != 32 {
+		t.Fatalf("stdin token rejected: %x err=%v", got, err)
+	}
+	for _, bad := range []string{"", "abcd\n", strings.Repeat("zz", 32) + "\n"} {
+		if _, err := readToken(strings.NewReader(bad)); err == nil {
+			t.Errorf("invalid stdin token accepted: %q", bad)
+		}
+	}
 	for _, args := range [][]string{
 		{"link-game"},
-		{"link-game", "192.168.0.2", "40000", token},
-		{"link-game", "10.222.133.2", "80", token},
-		{"link-game", "10.222.133.2", "40000", "abcd"},
-		{"link-game", "10.222.133.2", "40000", token, "other"},
-		{"link-game", "10.222.133.2", "40000", token, "repair", "extra"},
+		{"link-game", "192.168.0.2", "40000"},
+		{"link-game", "10.222.133.2", "80"},
+		{"link-game", "10.222.133.2", "40000", token}, // secret in argv must be rejected
+		{"link-game", "10.222.133.2", "40000", "other"},
+		{"link-game", "10.222.133.2", "40000", "repair", "extra"},
 	} {
 		if _, err := parseArgs(args); err == nil {
 			t.Errorf("invalid arguments accepted: %v", args)

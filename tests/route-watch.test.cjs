@@ -54,10 +54,10 @@ test('unsupported platforms, missing executable or malformed output fail softly'
 
 test('handshake timeout, stop fallback and replacement make late callbacks harmless',async()=>{
   const children=[];let calls=0;
-  const routes=new RouteWatch({platform:'win32',launch:()=>{const child=fixture();children.push(child);return child;},handshakeMs:10,stopMs:10});
-  routes.start(()=>{calls++;});await delay(35);
+  const routes=new RouteWatch({platform:'win32',launch:()=>{const child=fixture();children.push(child);return child;},handshakeMs:50,stopMs:50});
+  routes.start(()=>{calls++;});await delay(120);
   assert.equal(children[0].kills,1);assert.equal(routes.active,null);children[0].emit('exit',1);
-  routes.start(()=>{calls++;});children[1].text('CCROUTE1\n');routes.stop();await delay(35);
+  routes.start(()=>{calls++;});children[1].text('CCROUTE1\n');routes.stop();await delay(120);
   assert.equal(children[1].kills,1);children[1].emit('exit',0);
   routes.start(()=>{calls++;});children[2].text('CCROUTE1\n');
   routes.start(()=>{calls++;});assert.equal(children[2].kills,1);

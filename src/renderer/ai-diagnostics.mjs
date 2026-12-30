@@ -3,7 +3,7 @@ import {language} from './locale.mjs';
 // Local-only labels. Never render an IPC-provided error string, path or HTML.
 const ERROR_TEXT={
   'no-report':['Нет сохранённого отчёта диагностики. Остановите запись и повторите попытку.','No saved diagnostic report. Stop recording and try again.'],
-  'provider-unavailable':['Локальный CLI-агент не найден. Установите opencode или omarchy.','Local CLI agent not found. Install opencode or omarchy.'],
+  'provider-unavailable':['Локальный CLI-агент не найден. Установите opencode или задайте CRAFTLINK_AI_DIAG_CMD.','Local CLI agent not found. Install opencode or set CRAFTLINK_AI_DIAG_CMD.'],
   'provider-failed':['CLI-агент завершился с ошибкой. Проверьте его настройки и повторите попытку.','The CLI agent failed. Check its setup and try again.'],
   timeout:['CLI-агент не ответил вовремя. Повторите попытку позже.','The CLI agent timed out. Try again later.'],
   'empty-response':['CLI-агент вернул пустой ответ. Повторите попытку.','The CLI agent returned an empty response. Try again.'],
@@ -17,7 +17,7 @@ const ERROR_TEXT={
   invalid:['Некорректная команда AI-диагностики.','Invalid AI diagnostics command.'],
   internal:['Не удалось выполнить AI-диагностику. Повторите попытку.','Could not run AI diagnostics. Try again.']
 };
-const UNAVAILABLE=[ 'AI-диагностика недоступна. Повторите попытку.','AI diagnostics are unavailable. Try again.'];
+const UNAVAILABLE=[ 'AI-диагностика недоступна. Перезапустите LINK и повторите попытку.','AI diagnostics are unavailable. Restart LINK and try again.'];
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REPORT_RE=/^LINK_AI_\d{1,20}_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/;
 const PROVIDERS=new Set(['opencode','omarchy','custom']);
@@ -39,10 +39,10 @@ export function aiStatusText(status,{t}={}){
   if(!status||typeof status!=='object')return translate(t,'Проверяем состояние…','Checking status…');
   const parts=[];
   if(status.running)parts.push(translate(t,'AI-анализ выполняется…','Running AI analysis…'));
-  else if(!status.enabled)parts.push(translate(t,'Локальный CLI-агент не найден: установите opencode или omarchy.','Local CLI agent not found: install opencode or omarchy.'));
+  else if(!status.enabled)parts.push(translate(t,'Локальный CLI-агент не найден: установите opencode или задайте CRAFTLINK_AI_DIAG_CMD.','Local CLI agent not found: install opencode or set CRAFTLINK_AI_DIAG_CMD.'));
   else parts.push(translate(t,'Готово','Ready'));
   if(typeof status.provider==='string'&&PROVIDERS.has(status.provider))parts.push(translate(t,'CLI: ','CLI: ')+status.provider);
-  parts.push(status.auto?translate(t,'авто при сбоях включено','automatic on failures on'):translate(t,'авто при сбоях выключено','automatic on failures off'));
+  parts.push(status.auto?translate(t,'Автозапуск при сбоях: вкл','Run automatically on failures: on'):translate(t,'Автозапуск при сбоях: выкл','Run automatically on failures: off'));
   if(typeof status.lastError==='string'&&Object.hasOwn(ERROR_TEXT,status.lastError))parts.push(translate(t,'Последняя ошибка: ','Last error: ')+errorText(status.lastError,t));
   if(typeof status.lastCorrelationId==='string'&&UUID_RE.test(status.lastCorrelationId))parts.push('Correlation ID: '+status.lastCorrelationId);
   if(typeof status.lastReport==='string'&&REPORT_RE.test(status.lastReport))parts.push(translate(t,'Отчёт: ','Report: ')+status.lastReport);
@@ -178,7 +178,8 @@ export function bindAiDiagnostics($,api,{t,confirm}={}){
   }
   function clear(){
     output='';setOutput('');
-    notice='';noticeError=false;
+    notice=translate(t,'Вывод очищен. Сохранённый файл отчёта остался на диске.','Output cleared. The saved report file remains on disk.');
+    noticeError=false;
     render();
   }
   if(runBtn)runBtn.onclick=()=>{void run();};

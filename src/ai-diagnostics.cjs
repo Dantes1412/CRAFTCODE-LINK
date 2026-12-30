@@ -132,6 +132,10 @@ const REDACT_RULES=[
   [/\b(Authorization)\b(\s*[:=]\s*)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;]+/gi,(m,name,sep)=>`${name}${sep}${REDACTED}`],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,()=>`Bearer ${REDACTED}`],
   [/\bBasic\s+[A-Za-z0-9+/=]{8,}/g,()=>`Basic ${REDACTED}`],
+  // Home-relative paths (~/.config, $HOME/..., ${HOME}/...).
+  [/(?<![\w:])(?:~[\\/]|\$HOME[\\/]|\$\{HOME\}[\\/])[^\s"'<>|;,)\]}]*/g,()=>REDACTED],
+  // URL credentials (scheme://user:password@host).
+  [/\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+:[^/\s@]+)@/gi,(m,scheme)=>`${scheme}${REDACTED}@`],
   // Common token formats, JWT, LINK restore tokens and 64-hex secrets.
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,()=>REDACTED],
   [/\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{8,}\b/g,()=>REDACTED],
@@ -142,10 +146,10 @@ const REDACT_RULES=[
   [/\bAIza[0-9A-Za-z_-]{20,}\b/g,()=>REDACTED],
   [/\bCCF1:[A-Za-z0-9+/=_\-]{8,}\b/g,()=>REDACTED],
   [/\b[a-fA-F0-9]{64}\b/g,()=>REDACTED],
-  // password=, token: ..., api_key=... and similar assignments.
-  [/\b(password|passwd|pwd|secret|client_secret|access_token|refresh_token|restore_token|token|api[_-]?key|apikey|secret[_-]?key|private[_-]?key|key)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,(m,name,sep)=>`${name}${sep}${REDACTED}`],
+  // password=, "token": "...", api_key=... and similar assignments (JSON or env).
+  [/(["']?)\b(password|passwd|pwd|secret|client_secret|access_token|refresh_token|restore_token|token|api[_-]?key|apikey|secret[_-]?key|private[_-]?key|key|authorization|auth|signature|sig|credential|code)\b\1(\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[REDACTED\]|[^\s,;}\]]+)/gi,(m,q,name,sep)=>`${q}${name}${q}${sep}${REDACTED}`],
   // Session environment variables from logs or crash dumps.
-  [/\b(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|SSH_AUTH_SOCK|HYPRLAND|PULSE_SERVER|DISPLAY|XDG_RUNTIME_DIR)\b(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/g,(m,name,sep)=>`${name}${sep}${REDACTED}`],
+  [/(["']?)\b(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|SSH_AUTH_SOCK|HYPRLAND|PULSE_SERVER|DISPLAY|XDG_RUNTIME_DIR)\b\1(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/g,(m,q,name,sep)=>`${q}${name}${q}${sep}${REDACTED}`],
   // MAC addresses.
   [/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g,()=>REDACTED],
   // IPv4.

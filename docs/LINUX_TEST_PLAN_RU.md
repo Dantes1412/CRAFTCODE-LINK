@@ -352,3 +352,32 @@ Structure отчёта: дата, коммит, машина и окружени
 - **NOT TESTED** · `L3-06 системный звук захвата окна через PipeWire и L3-08 «Играть вместе»/WGC/HIDMaestro на Linux: основные функции отключены в src/main.cjs:339,359,369; отдельный прогон не выполнялся. L4 Windows-регрессия на этой машине недоступна; требуется отдельный стенд. Сравнение двух физических ПК в диагностическом ZIP: NOT TESTED (аналогично docs/DIAGNOSTICS_QA_RU.md:43,58).`
 
 Нельзя писать «PASS по всему Linux-порту», если любой из уровней L2/L3 имеет статус BLOCKED или NOT TESTED; нельзя засчитывать `SKIP` в unit-тестах как подтверждение работы сценария на Linux.
+
+---
+
+## 8. Итоги прогона 30.12.2026 (продолжение сессии)
+
+| Уровень | Команда/условие | Результат |
+| --- | --- | --- |
+| L0 | `node scripts/check.cjs` | **PASS**: `Syntax OK: 600 JavaScript files` (проверено на .40 и .250) |
+| L1 Linux | `npm test` на .250 | **PASS**: tests 1281, pass 1266, fail 0, skip 15, 133.1 с |
+| L1 Windows | `npm test` на .40 | **PASS**: tests 1281, pass 1277, fail 0, skip 4, 133.5 с |
+| L1 targeted | `node --test tests/ai-diagnostics.test.cjs tests/linux-input.test.cjs tests/game-linux-helpers.test.cjs tests/route-watch.test.cjs tests/protected-audio.test.cjs` | **PASS**: 43/43 на .250; `ai-diagnostics` 10/10 |
+| Go | `go test ./...`, `go vet ./...` для `native/game-lan`, `native/route-watch`, `native/loopback`, `native/linux-input` (Linux) | **PASS** (8/8 linux-input и др.) |
+| L2 Linux | установленный пакет `craftcode-link 0.9.2-2` + Wayland `--ozone-platform=wayland` | **PASS**: CDP, профили, `systemAudioBackend=pipewire-monitor`, AI-провайдер `opencode` |
+| L2 AppImage | `--appimage-extract-and-run` | **PASS**: профиль `AppImage`, окружение Linux |
+| L2 Windows | `pack:win` + запуск `CRAFTCODE-LINK.exe` (профиль `win-pkg-smoke`) | **PASS**: `platform=win32`, `systemAudioBackend=wasapi`, диагностика, AI-вкладка |
+| L3 кросс | чат/файлы/звонок/экран/системный звук .40↔.250 | **PASS** (см. `LINUX_ACCEPTANCE_RU.md` финал; 1920×1080 VP8, direct UDP, звук через метрики) |
+| L3 AI | ручной запуск + маркер `AUDIO_ISSUE` + авто-фикс/аудит | **PASS** на .250 с реальным `opencode run` |
+| L3 TUN | `craftlink0` + `setcap` + cleanup на .250 | **PASS**; сквозной матч .40↔.250 — **NOT TESTED** (UAC/игра) |
+| L3 Remote Play | uinput-хелпер + ядро + обёртка на .250 | **PASS** для хелпера/ядра; E2E UI .40→.250 — **NOT TESTED** |
+| L3 оверлей | Wayland | **ОГРАНИЧЕНИЕ** (отключён/задокументирован; X11/gamescope fallback нет) |
+| L3 голос/микрофон | .250 | **NOT TESTED** (нет проверенного микрофона) |
+
+Матрица дефектов:
+- `LNX-001` (2026-12-30): `tests/game-files.test.cjs:49` — гонка `audience/ticket` у гостя-источника; исправлено в `src/game/files.cjs`, добавлен детерминированный тест; **PASS**.
+- `LNX-002` (2026-12-30): `tests/group-files.test.cjs:367` — таймаут восстановления `owner.groups.files.live` из-за отсутствия таймера `retry`; исправлено `src/groups/recovery.cjs`; 3/3 прогона **PASS**.
+- `LNX-003` (2026-12-30): `tests/keystore.test.cjs` на Windows — POSIX-режим/symlink без прав; тест сделан кроссплатформенным (POSIX-режим только не на win32, symlink skip только при EPERM/EACCES); полный `npm test` на .40 **PASS**.
+- `LNX-004` (2026-12-30): PKGBUILD — несуществующий Arch-пакет `libgbm` заменён на `mesa`; добавлены `mkdir /usr/bin`, `cd` в `package()`, `--force`, `!strip/!debug`; `makepkg`/`pacman -U` **PASS**.
+- `LNX-005` (2026-12-30): AI auto-триггеры по умолчанию включены были бы без явного согласия; изменено на `DEFAULT_SETTINGS.auto=false` (включается чекбоксом), тесты обновлены; **PASS**.
+- `LNX-006` (2026-12-30): Windows→Linux системный звук в dev-режиме не работал из-за отсутствия `bin/link-audio.exe` в `run-win` (не код); после копирования `bin` из упакованной сборки — **PASS** (tx 192–194 кбит/с, rx buffer 36 мс).

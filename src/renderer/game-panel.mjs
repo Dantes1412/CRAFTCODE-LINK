@@ -285,7 +285,7 @@ export function gamePanel({$,api,direct,state,composer,actionError,confirmAction
     $('gameFailure').textContent=net.error||'';
     $('gameFailure').hidden=!net.error||$('gameChatPane').hidden;
     $('gameDiagStatus').textContent='';
-    $('gameStateTitle').textContent=tr(net.error?'Подключение приостановлено':r.waiting?'Вход в комнату':net.phase==='ready'?'Игровая сеть подключена':net.phase==='starting'?'Подключаем игровую сеть':'Подключение к игре');
+    $('gameStateTitle').textContent=tr(net.error?'Подключение приостановлено':r.waiting?'Вход в комнату':net.phase==='ready'?'Локальная игровая сеть включена':net.phase==='starting'?'Подключаем игровую сеть':'Подключение к игре');
     $('gameName').textContent=r.title;$('gameCount').textContent=String(r.roster.length);
     $('ueDiscovery').hidden=net.phase!=='ready';
     const others=r.roster.filter(p=>p.ready && p.device!==d.me?.device);
@@ -300,7 +300,7 @@ export function gamePanel({$,api,direct,state,composer,actionError,confirmAction
     $('gameTestPath').disabled=!['idle','ok','timeout','error','unavailable','peer-unavailable','port-compatibility'].includes(check.state);
     const messages={testing:'Проверяем путь между адаптерами…',ok:'Ответ от игрового адаптера получен',timeout:'Ответ не пришёл. Сверьте версии LINK и состояние игровой сети у обоих.',error:'Связь с участником изменилась. Повторите проверку.','peer-unavailable':'У участника недоступна проверка UDP. Попросите его повторить проверку на своём ПК.','port-compatibility':'Ответ на проверку с запасного порта не пришёл. Обновите LINK у игроков и организатора сети.'};
     const bindErrors={EADDRINUSE:'Диагностические порты заняты. Закройте использующее их приложение и повторите проверку.',
-      EACCES:'Windows отклонила привязку диагностического порта. Повторите проверку.',
+      EACCES:'Система отклонила привязку диагностического порта. Повторите проверку.',
       EADDRNOTAVAIL:'Адрес игрового адаптера пока недоступен. Повторите проверку.'};
     $('gamePathResult').textContent=check.state==='unavailable'?tr(bindErrors[check.code]||'Не удалось открыть диагностический сокет игрового адаптера.'):
       check.state==='binding'?tr('Ждём адрес игрового адаптера…'):chosen && messages[check.state]?tr(messages[check.state])+pathSummary(check):'';
@@ -344,8 +344,8 @@ export function gamePanel({$,api,direct,state,composer,actionError,confirmAction
     ports.disabled=!!r.waiting;
     $('gameEosPorts').disabled=ports.disabled;
     $('gameActivate').disabled=r.waiting;
-    $('gameActivate').textContent=tr(net.phase==='ready'?'Отключить игровую сеть':net.phase==='starting'?'Отменить включение':net.reason==='stale'?'Восстановить подключение':net.error?'Повторить попытку':'Включить игровую сеть Windows');
-    $('gameStatus').textContent=net.error||tr(r.waiting?'Ждём подтверждения создателя…':net.phase==='starting'?'Ожидаем включения адаптера Windows…':net.phase==='ready'?'Теперь можно открыть список LAN-серверов в игре.':'Чат доступен. Для игры включите адаптер и подтвердите запрос Windows.');
+    $('gameActivate').textContent=tr(net.phase==='ready'?'Отключить игровую сеть':net.phase==='starting'?'Отменить включение':net.reason==='stale'?'Восстановить подключение':net.error?'Повторить попытку':'Включить игровую сеть');
+    $('gameStatus').textContent=net.error||tr(r.waiting?'Ждём подтверждения создателя…':net.phase==='starting'?'Ожидаем включения игровой сети…':net.phase==='ready'?'Игровая сеть включена. Теперь можно открыть список LAN-серверов в игре.':'Чат доступен. Для игры включите игровую сеть на своём ПК.');
     const roster=$('gameRoster'),key=JSON.stringify([d.me.id,r.id,r.prefix,r.roster,likeness]);
     if(roster.dataset.key!==key){
       roster.dataset.key=key;roster.replaceChildren(...r.roster.map(p=>{

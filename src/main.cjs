@@ -257,6 +257,7 @@ async function closeRoom(preserveSwitch) {
   }
   const mediaClosing=direct?.clear(preserveSwitch);
   roomGeneration += 1;
+  pendingAiMarker = null;
   clearCapture();
   const releasingInput=play?.whenReleased();
   lastSources.clear();
@@ -732,7 +733,9 @@ function registerIPC() {
       throw new Error(tr('Список источников устарел. Обновите его и выберите окно снова.'));
     }
     if (options.withAudio && !environmentInfo().systemAudioSupported) {
-      throw new Error(tr('Системный звук в этой версии поддерживается только в Windows.'));
+      throw new Error(tr(process.platform === 'linux'
+        ? 'Не найден parec (PipeWire/PulseAudio monitor). Установите libpulse/pipewire-pulse или выключите системный звук.'
+        : 'Системный звук в этой версии поддерживается только в Windows.'));
     }
     const together=options.play===true;
     const authority=together?playAuthority():null;

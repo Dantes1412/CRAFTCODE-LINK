@@ -111,7 +111,7 @@ test('openLinuxDevice rejects invalid arguments before spawning',async()=>{
     {...base,extra:true},
   ];
   for(const args of cases){
-    await assert.rejects(linux.openLinuxDevice(args,spawn),/invalid/);
+    await assert.rejects(linux.openLinuxDevice(args,spawn),/invalid|unsupported/);
   }
   assert.equal(spawn.calls.length,0);
 });
@@ -199,35 +199,17 @@ test('unexpected held acknowledgement is a terminal input failure',async()=>{
   assert.deepEqual(lost,['input']);
 });
 
-test('text mode accepts held states with edit bits stripped and text status lines',async()=>{
+test('Linux refuses typing and address-bar grants before spawning any helper',async()=>{
   const controller=new AbortController();
-  const statuses=[];
-  let barrier;
-  const spawn=fakeSpawn((line,child)=>{
-    if(child.requests.length===2){
-      assert.deepEqual(JSON.parse(line),{mode:'both',slot:3,confirm:true,text:true});
-      child.say('ready');
-    }
-  });
-  const handle=await linux.openLinuxDevice({target:TARGET,mode:'both',slot:3,signal:controller.signal,lost:r=>assert.fail('unexpected lost '+r),trackClose:p=>{barrier=p;},
-    text:true,textStatus:blocked=>statuses.push(blocked)},spawn);
-  const child=spawn.calls[0].child;
-  child.say('text-unavailable');
-  child.say('text-ready');
-  assert.deepEqual(statuses,[true,false]);
-  // Discrete lane: character and Escape are both allowed in "both" mode.
-  assert.equal(handle.key([2048,65]),true);
-  assert.deepEqual(JSON.parse(child.requests.at(-1)),[2048,65]);
-  assert.equal(handle.key([1024]),true);
-  assert.deepEqual(JSON.parse(child.requests.at(-1)),[1024]);
-  // While typing, Space/Enter bits never reach the held state.
-  assert.equal(handle.write([64|128,10,20]),true);
-  assert.deepEqual(JSON.parse(child.requests.at(-1)),[0,10,20]);
-  assert.equal(handle.write([1,10,20]),true);
-  assert.deepEqual(JSON.parse(child.requests.at(-1)),[1,10,20]);
-  child.say('held 1');
-  handle.close();
-  assert.equal(await barrier,true);
+  const spawn=fakeSpawn(()=>assert.fail('helper must not spawn for unsupported typing'));
+  for(const extra of [
+    {text:true,textStatus(){}},
+    {addressBar:true,text:true,textStatus(){}},
+  ]){
+    await assert.rejects(linux.openLinuxDevice({target:TARGET,mode:'both',slot:3,signal:controller.signal,
+      lost:r=>assert.fail('unexpected lost '+r),trackClose(){},...extra},spawn),/unsupported/);
+  }
+  assert.equal(spawn.calls.length,0);
 });
 
 test('windowFrame acknowledgements accept requested/applied pairs',async()=>{

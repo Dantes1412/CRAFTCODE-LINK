@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -20,6 +21,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -112,18 +114,32 @@ func validPacket(b, ip []byte, fromOS bool) bool {
 
 func parseArgs(args []string) (config, error) {
 	var c config
-	c.repair = len(args) == 5 && args[4] == "repair"
-	if len(args) != 4 && !c.repair {
+	// The HMAC token is passed on stdin (never argv, which is world-readable
+	// through /proc/<pid>/cmdline). Usage: link-game <ip> <port> [repair].
+	if len(args) == 4 && args[3] == "repair" {
+		c.repair = true
+	} else if len(args) != 3 {
 		return c, errors.New("args")
 	}
 	ip := net.ParseIP(args[1]).To4()
 	port, e := strconv.ParseUint(args[2], 10, 16)
-	token, te := hex.DecodeString(args[3])
-	if ip == nil || ip[0] != 10 || ip[1] < 80 || ip[1] > 223 || ip[2] < 1 || ip[2] > 253 || ip[3] < 1 || ip[3] > 17 || e != nil || port < 1024 || te != nil || len(token) != 32 {
+	if ip == nil || ip[0] != 10 || ip[1] < 80 || ip[1] > 223 || ip[2] < 1 || ip[2] > 253 || ip[3] < 1 || ip[3] > 17 || e != nil || port < 1024 {
 		return c, errors.New("args")
 	}
-	c.ip, c.port, c.token = ip, uint16(port), token
+	c.ip, c.port = ip, uint16(port)
 	return c, nil
+}
+
+func readToken(r io.Reader) ([]byte, error) {
+	line, err := bufio.NewReader(io.LimitReader(r, 256)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return nil, errors.New("args")
+	}
+	token, e := hex.DecodeString(strings.TrimSpace(line))
+	if e != nil || len(token) != 32 {
+		return nil, errors.New("args")
+	}
+	return token, nil
 }
 
 func setupError(conn net.Conn, code string) error {
@@ -294,6 +310,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	token, err := readToken(os.Stdin)
+	if err != nil {
+		return err
+	}
+	cfg.token = token
 	conn, e := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", cfg.port), 4*time.Second)
 	if e != nil {
 		return e
