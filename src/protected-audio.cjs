@@ -29,25 +29,33 @@ function nativeReport(line, previous) {
 }
 
 class ProtectedAudio {
-  constructor(launch = target => spawn(helper,target?['--window-audio']:[],{
-    shell:false, windowsHide:true, stdio:['pipe','pipe','pipe'],
-  })) {
-    this.launch=launch;
+  constructor(launch = null, {platform=process.platform,linuxLaunch=null}={}) {
+    this.customLaunch=typeof launch==='function'?launch:null;
+    this.platform=platform;
+    // Only the real Linux default (no injected Windows-style launch helper)
+    // uses parec. Tests that inject launch keep the header-framed contract on
+    // every platform.
+    this.linux=platform==='linux'&&!this.customLaunch;
+    this.launch=this.customLaunch||(target=>spawn(helper,target?['--window-audio']:[],{
+      shell:false, windowsHide:true, stdio:['pipe','pipe','pipe'],
+    }));
+    this.linuxLaunch=linuxLaunch||(()=>require('./linux/audio.cjs').spawnCapture());
     this.current=null;
   }
   start(token,target=null) {
     this.stop();
     return new Promise((resolve,reject)=>{
-      if(target!==null&&!validOwner(target))return reject(stopped());
+      if(this.linux&&target!==null)return reject(stopped());
+      if(!this.linux&&target!==null&&!validOwner(target))return reject(stopped());
       const signature=target?applicationHeader:systemHeader;
-      const child=this.launch(target);
-      const s={token,child,ready:false,buffer:Buffer.alloc(0),partial:Buffer.alloc(0),waiter:null,flush:null,reject,
+      const child=this.linux?this.linuxLaunch():this.launch(target);
+      const s={token,child,ready:false,linux:this.linux,buffer:Buffer.alloc(0),partial:Buffer.alloc(0),waiter:null,flush:null,reject,
         peakFrames:0,discardedFrames:0};
       this.current=s;
       const end=()=>{if(this.current===s)this.stop(token);};
       s.timer=setTimeout(end,5500);
-      child.on('error',end);child.once('exit',end);child.stdout.on('error',end);child.stdin.on('error',end);
-      if(target)child.stdin.write(JSON.stringify(target)+'\n');
+      child.on('error',end);child.once('exit',end);child.stdout.on('error',end);child.stdin?.on('error',end);
+      if(target&&child.stdin)child.stdin.write(JSON.stringify(target)+'\n');
       // System and app capture handshakes must never be interchangeable.
       // Over-long or malformed stderr lines are discarded, not buffered or
       // logged. No diagnostics may be associated with a replacement session.
@@ -67,11 +75,19 @@ class ProtectedAudio {
       child.stdout.on('data',data=>{
         if(this.current!==s)return;
         if(!s.ready) {
-          data=Buffer.concat([s.partial,data]);s.partial=Buffer.alloc(0);
-          if(data.length<signature.length){s.partial=data;return;}
-          if(!data.subarray(0,signature.length).equals(signature)){end();return;}
-          s.ready=true;clearTimeout(s.timer);s.reject=null;resolve(true);
-          data=data.subarray(signature.length);
+          if(s.linux){
+            // parec emits raw PCM with no handshake. The first complete
+            // stereo frame (4 bytes) is enough to mark the stream live.
+            if(data.length<frameBytes){s.partial=Buffer.concat([s.partial,data]);return;}
+            data=Buffer.concat([s.partial,data]);s.partial=Buffer.alloc(0);
+            s.ready=true;clearTimeout(s.timer);s.reject=null;resolve(true);
+          }else{
+            data=Buffer.concat([s.partial,data]);s.partial=Buffer.alloc(0);
+            if(data.length<signature.length){s.partial=data;return;}
+            if(!data.subarray(0,signature.length).equals(signature)){end();return;}
+            s.ready=true;clearTimeout(s.timer);s.reject=null;resolve(true);
+            data=data.subarray(signature.length);
+          }
         }
         if(!data.length)return;
         const queue=Buffer.concat([s.buffer,data]);
@@ -115,7 +131,7 @@ class ProtectedAudio {
     if(!s || (token!==undefined && token!==s.token))return;
     this.current=null;clearTimeout(s.timer);
     s.buffer=Buffer.alloc(0);s.waiter?.();s.reject?.(stopped());
-    s.child.stdin.destroy();s.child.kill();
+    s.child.stdin?.destroy();s.child.kill();
   }
 }
 module.exports={ProtectedAudio};

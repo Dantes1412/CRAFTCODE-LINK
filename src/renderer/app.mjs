@@ -1566,10 +1566,13 @@ function renderSources() {
 
 function captureSoundMode(){
   if(state.sourceType==='camera'||!$('withSystemAudio').checked||!state.environment?.systemAudioSupported)return 'off';
+  if(state.environment?.platform==='linux')return 'system';
   return state.sourceType==='window'?$('audioScope').value:'system';
 }
 function renderSoundChoice(){
-  const windows=state.sourceType==='window',available=!!state.environment?.systemAudioSupported;
+  const linux=state.environment?.platform==='linux';
+  if(linux)$('audioScope').value='system';
+  const windows=state.sourceType==='window'&&!linux,available=!!state.environment?.systemAudioSupported;
   const scoped=windows&&$('audioScope').value==='application';
   const unavailable=scoped&&state.sourceChoice?.scopedAudio===false;
   $('audioScopeRow').hidden=!windows||!available;

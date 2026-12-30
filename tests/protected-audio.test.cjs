@@ -114,3 +114,39 @@ test('a waiting reader receives a whole bounded native burst, but idle retention
   assert.equal(idle.bytes.length,1440*4);assert.deepEqual(idle.timing,{peakFrames:1440,discardedFrames:2880});
   audio.stop();
 });
+test('linux monitor capture starts on raw parec PCM and preserves stereo frame alignment',async()=>{
+  const children=[];
+  const audio=new ProtectedAudio(null,{platform:'linux',linuxLaunch:()=>{
+    const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough(),stdin:new PassThrough(),kill(){this.killed=true;}});
+    children.push(child);return child;
+  }});
+  let ready=false;const started=audio.start('linux').then(()=>{ready=true;});
+  const child=children[0];
+  child.stdout.write(Buffer.from([1,2]));await new Promise(r=>setTimeout(r,5));
+  assert.equal(ready,false,'a partial stereo frame must not mark the stream ready');
+  child.stdout.write(Buffer.from([3,4,5,6]));await started;
+  assert.equal(ready,true);assert.equal((await audio.read('linux')).length,4);
+  child.stdout.write(Buffer.from([7,8,9]));await new Promise(r=>setTimeout(r,5));
+  const next=await audio.read('linux');
+  assert.deepEqual([...next],[5,6,7,8]);
+  child.stdout.write(Buffer.from([10,11,12]));
+  const packet=await audio.readWithTiming('linux');
+  assert.equal(packet.bytes.length,4);assert.equal(packet.timing.wasapi,undefined);
+  audio.stop();assert(child.killed);
+});
+test('linux monitor capture refuses a Windows-style window target and reports startup failure',async()=>{
+  const failing=new ProtectedAudio(null,{platform:'linux',linuxLaunch:()=>{
+    const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough(),stdin:new PassThrough(),kill(){this.killed=true;}});
+    setImmediate(()=>child.emit('error',new Error('spawn parec ENOENT')));
+    return child;
+  }});
+  await assert.rejects(failing.start('win',{window:1,process:2,thread:3,started:'4'}),Error);
+  await assert.rejects(failing.start('fail'),Error);
+});
+test('linux audio module detects parec on Linux only',()=>{
+  const linuxAudio=require('../src/linux/audio.cjs');
+  assert.equal(typeof linuxAudio.available(),'boolean');
+  assert.equal(linuxAudio.ARGS.includes('--device=@DEFAULT_MONITOR@'),true);
+  assert.equal(linuxAudio.ARGS.includes('--format=s16le'),true);
+  if(process.platform!=='linux'){assert.equal(linuxAudio.available(),false);assert.throws(()=>linuxAudio.spawnCapture());}
+});

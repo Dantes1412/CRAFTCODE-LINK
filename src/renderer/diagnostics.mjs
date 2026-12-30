@@ -36,7 +36,7 @@ export function roomReport({ media, selectedPeerId, playback, graphics, environm
     session ? tr('Мой слот ') + localSlot + (session.role === 'host' ? tr(' (создатель)') : tr(' (гость)')) : tr('Вне комнаты'),
     tr('Микрофон ') + (micMuted ? tr('выключен') : tr('включён')) + tr(' · входящий звук ') + (deafened ? tr('выключен') : tr('включён')),
     tr('Мой экран ') + (screenStream ? tr('включён') : tr('выключен')) + tr(' · системный звук ') +
-      (audio ? captureSoundMode==='application'||captureSoundMode==='game'?tr('WASAPI, только выбранное приложение'):tr('WASAPI, процессы звонка исключены') : audioLost ? tr('недоступен, только изображение') : tr('выключен')),
+      (audio ? environment.platform==='linux'?tr('PipeWire/PulseAudio monitor, системный звук'):captureSoundMode==='application'||captureSoundMode==='game'?tr('WASAPI, только выбранное приложение'):tr('WASAPI, процессы звонка исключены') : audioLost ? tr('недоступен, только изображение') : tr('выключен')),
   ];
   const consistency=installationMessage(environment.installation);
   if(consistency)lines.push(tr('Проверка установки')+' · '+consistency);

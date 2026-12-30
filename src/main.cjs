@@ -214,14 +214,16 @@ function environmentInfo() {
   const platform = os.platform();
   const osRelease = os.release();
   const winBuild = platform === 'win32' ? Number(osRelease.split('.')[2]) : 0;
+  const linuxMonitor = platform === 'linux' && require('./linux/audio.cjs').available();
   return {
     version: app.getVersion(),
     platform,
     arch: process.arch,
     electron: process.versions.electron,
     osRelease,
-    // Attempt process-loopback only. Runtime activation decides availability on this installation.
-    systemAudioSupported: platform === 'win32' && winBuild >= 19041,
+    // Windows: process-loopback; Linux: PipeWire/PulseAudio monitor source.
+    systemAudioSupported: platform === 'win32' ? winBuild >= 19041 : linuxMonitor,
+    systemAudioBackend: platform === 'linux' ? (linuxMonitor ? 'pipewire-monitor' : '') : platform === 'win32' ? 'wasapi' : '',
     udpMin: UDP_MIN,
     udpMax: UDP_MAX,
   };
@@ -706,7 +708,8 @@ function registerIPC() {
     const authority=together?playAuthority():null;
     if(together&&(!authority||!windowOwners.has(id)))
       throw new Error(tr('Не удалось проверить окно. Обновите список и выберите окно самой игры.'));
-    const plan=audioPlan(options,id,windowOwners);
+    const normalized=process.platform==='linux'&&options.withAudio?{...options,audioMode:'system'}:options;
+    const plan=audioPlan(normalized,id,windowOwners);
     if(!plan)throw new Error(tr('Выберите режим звука.'));
     audioGrant=null;
     const token=randomUUID();
