@@ -1,259 +1,313 @@
-# CRAFTCODE LINK на Linux (MVP-1)
+# CRAFTCODE LINK для Linux
 
-> Статус: **MVP-1 проверен на целевом стенде .250** (30.12.2026): окно Wayland,
-> создание профиля (GNOME Keyring/`gnome-libsecret`), дружба Windows↔Linux,
-> личный чат и передача файлов в обе стороны, звонок-комната, демонстрация
-> экрана Linux→Windows (PipeWire/XDG-портал) и Windows→Linux, диагностический
-> ZIP. Пункты, не подтверждённые запуском, помечены **проверяется на .250**.
-> Целевой стенд: Arch Linux / Omarchy 4.6.3, Hyprland/Wayland, AMD FX-8370
-> (**x86-64-v2, без AVX2**), NVIDIA GTX 1070, 16 ГБ RAM, PipeWire 1.6.12.
-> Журнал проверок и ограничения — в `docs/LINUX_PORT_PROGRESS_RU.md`.
+Статус: **Linux MVP-1 + MVP-2 (звук системы, uinput-ввод) + MVP-3 (TUN/Go-хелперы)
++ AI-диагностика + упаковка (PKGBUILD/AppImage) проверены на .250** (30.12.2026).
+Целевая машина: Arch Linux / Omarchy 4.6.3, Hyprland/Wayland, AMD FX-8370
+(**x86-64-v2, без AVX2**), NVIDIA GTX 1070 (580.196.11), 16 ГБ RAM,
+PipeWire 1.6.12, `xdg-desktop-portal-hyprland`.
+Подробные журнал и приёмка — в `docs/LINUX_PORT_PROGRESS_RU.md`,
+`docs/LINUX_PORT_PLAN_RU.md`, `docs/LINUX_ACCEPTANCE_RU.md`.
 
-## 1. Что это
+## 1. Что работает
 
-CRAFTCODE LINK v0.9.2 — десктопное приложение для голосовых и видеозвонков,
-демонстрации экрана и передачи файлов с локальными профилями, друзьями
-(HyperDHT / прямые соединения) и опциональным XMPP. Оригинальная поставка —
-переносимая Windows-сборка (`scripts/package-win.cjs`, `BUILD-WINDOWS.cmd`).
-
-Linux-порт MVP-1 сохраняет ту же архитектуру: Electron 45.2.3 + общий JS-код
-`src/entry.cjs` → `src/main.cjs`, production-зависимости из `package-lock.json`
-и платформенные бэкенды ОС. Задача MVP-1 — окно, профиль, чат/друзья/группы,
-передача файлов, звонки и демонстрация экрана через PipeWire/XDG-портал,
-базовая диагностика.
-
-**Что не входит в Linux-пакет:** Windows-хелперы `bin/*.exe`/`*.dll`
-(Remote Play с HIDMaestro, Wintun для игровой LAN, WASAPI loopback),
-`bin/Wintun-LICENSE.txt`, сценарии `.cmd`/`.ps1`.
+- Electron-приложение (Electron 45.2.3, Wayland или XWayland), локальные
+  профили, друзья по карточке CCF1, LAN-обнаружение.
+- Личный чат и передача файлов в обе стороны (Windows↔Linux), SHA-256
+  совпадает; группы и групповые файлы.
+- Комнаты/звонки, демонстрация экрана через PipeWire/XDG-портал
+  (`hyprland-share-picker`) в обе стороны: Linux→Windows и Windows→Linux.
+- **Системный звук демонстрации** через PipeWire/PulseAudio monitor (`parec`) в
+  обе стороны; проверено по диагностическим метрикам (tx kbps у отправителя,
+  jitter/buffer у получателя, `concealed=0`).
+- **AI-диагностика LINK**: кнопка в «Настройки → Диагностика» и автотриггеры по
+  reason codes (дедуп/лимит), отредактированная сводка, локальный `opencode run`
+  или `omarchy agent prompt`, отчёт и аудит на диске.
+- **Игровая LAN**: TUN-хелпер `link-game` (Linux, `/dev/net/tun`, без Wintun),
+  `link-route-watch` (netlink), `link-audio` (loopback-совместимый PCM-хелпер),
+  `link-input` (uinput: клавиатура/мышь/геймпад).
+- Упаковка: `makepkg` (PKGBUILD, установлен и запущен на .250), AppImage
+  (собран и запущен), standalone-каталог, `.desktop` с `StartupWMClass`.
 
 ## 2. Требования
 
-| Компонент | Требование / роль |
+| Компонент | Требование |
 | --- | --- |
-| ОС | Arch Linux / Omarchy 4.6.3 (поддерживается user-level установка без sudo) |
-| Сессия | Wayland + Hyprland (`WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`); fallback — XWayland (`DISPLAY`) |
-| CPU | x86-64-v2 (FX-8370, **без AVX2**): не собирать с `-march=native`/`-march=x86-64-v3`, использовать готовый Electron и апстрим-пребилды `linux-x64` |
-| Node.js (только для сборки из исходников) | >= 22.12 (`package.json` engines); на .250 используется `mise use -g node@26` |
-| Звук/экран | PipeWire (захват микрофона, системного звука и экрана) |
-| Портал | `xdg-desktop-portal` + `xdg-desktop-portal-hyprland` для выбора экрана/окна в Wayland |
-| Графика | Библиотеки Electron на Linux (`gtk3`, `glib2`, `nss`, `libgbm`, `libx11`, `alsa-lib`); точный список на .250 **проверяется на .250** |
+| ОС | Arch Linux / Omarchy (или совместимый дистрибутив с systemd/PipeWire) |
+| CPU | x86-64-v2 (FX-8370); сборка идёт с `GOAMD64=v1`/`GOARCH=amd64`, без AVX2 |
+| Сессия | Wayland+Hyprland (рекомендуется) или X11/XWayland |
+| Node.js | >= 22.12 (на .250: `mise use -g node@26`, v26.15.1) |
+| Системный звук | PipeWire/PulseAudio + `parec` (Arch: `libpulse`/`pulseaudio-utils`; на .250 `/usr/bin/parec`) |
+| Захват экрана | `xdg-desktop-portal`, `xdg-desktop-portal-hyprland`, `pipewire` |
+| Ввод Remote Play | `/dev/uinput`, доступ пользователю (udev `uaccess` на активном seat или группа `input`) |
+| Игровая LAN | `/dev/net/tun` (модуль `tun`), `CAP_NET_ADMIN` для `link-game` (`setcap`/root) |
+| Сборка | `go` (Arch: пакет `go`), `npm`/`nodejs`, `makepkg` для PKGBUILD |
 
-Для запуска готового пакета Node.js на машине пользователя **не нужен**.
+Для сборки из исходников на .250 были установлены pacman-пакеты:
+`go` (2:1.27.4-1), `npm` (12.2.3-1 и зависимости `node-gyp`, `nodejs-nopt`,
+`semver`), `libpulse` уже был; `wtype`, `ydotool` — из MVP-1. `pacman -Syu`,
+ядро и драйверы не обновлялись.
 
-## 3. Установка и запуск из исходников (без sudo)
+## 3. Установка и запуск
+
+### 3.1. PKGBUILD (Arch/Omarchy, рекомендуется)
 
 ```bash
-cd ~/Work/CRAFTCODE-LINK          # или ваш клон ветки feature/linux-port
-mise use -g node@26
-npm ci                            # фиксированные версии из package-lock.json
-npm run check                     # синтаксис src/, scripts/, tests/
-npm test                          # Node-тесты (Windows-часть не должна сломаться)
-npm start -- --ozone-platform=wayland
+cd /path/to/CRAFTCODE-LINK
+# архив исходников (без node_modules/.git/dist/bin)
+tar --exclude='./node_modules' --exclude='./.git' --exclude='./dist' --exclude='./bin' \
+    --transform='s,^\.,craftcode-link-0.9.2,' -czf /tmp/craft-code-link-0.9.2.tar.gz .
+mkdir -p /tmp/craftlink-pkgbuild && cp /tmp/craft-code-link-0.9.2.tar.gz packaging/linux/PKGBUILD /tmp/craftlink-pkgbuild/
+cd /tmp/craftlink-pkgbuild
+CRAFTLINK_ELECTRON_DIST="$HOME/Work/CRAFTCODE-LINK/node_modules/electron/dist" \
+  makepkg -f
+sudo pacman -U --noconfirm craftcode-link-0.9.2-2-x86_64.pkg.tar.zst
 ```
 
-Переменные сессии на .250 (если запускаете из не-графического терминала):
+- `CRAFTLINK_ELECTRON_DIST` необязателен: без него `makepkg` делает обычный
+  `npm ci` и скачивает Electron 45.2.3. Если GitHub/Electron недоступен,
+  распакуйте `electron-v45.2.3-linux-x64.zip` (SHA-256
+  `a87fe741f6d121285117e574da6c9a2e65210d410123bbc04713b099add0263b`) и
+  укажите каталог с бинарём `electron` в этой переменной.
+- `makepkg` собирает `bin/linux/{link-game,link-route-watch,link-audio,link-input}`
+  (Go, статически, `CGO_ENABLED=0`, `GOAMD64=v1`), запускает `scripts/check.cjs`,
+  упаковывает `/usr/lib/craftcode-link`, symlink `/usr/bin/craftcode-link`,
+  `.desktop` и иконку. Для `chrome-sandbox` ставится `4755`; `options=('!strip'
+  '!debug')` сохраняет официальный Electron и Go-хелперы без изменений.
+- Проверено на .250: пакет `craftcode-link-0.9.2-2-x86_64.pkg.tar.zst`
+  (127 МБ) собран, установлен, `/usr/bin/craftcode-link` запускается под
+  Wayland с профилем `pkgfinal`; профиль и ключи создаются с правами `0600`.
+- После обновления пакета при необходимости заново выдайте право TUN (см. §4).
+
+Запуск из меню приложений: **CRAFTCODE LINK** (`craftcode-link.desktop`,
+`StartupWMClass=craftcode-link`) или `craftcode-link --ozone-platform=wayland`.
+Автозапуск (по желанию):
 
 ```bash
-export XDG_RUNTIME_DIR=/run/user/1000
-export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
-export WAYLAND_DISPLAY=wayland-1
-export DISPLAY=:0
-export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
+mkdir -p ~/.config/autostart
+cp /usr/share/applications/craftcode-link.desktop ~/.config/autostart/
 ```
 
-`XDG_SESSION_TYPE=wayland` обязателен: без него Chromium выбирает X11-захват
-экрана (через XWayland получается чёрный кадр вместо портала PipeWire).
-
-Если Wayland-окно не открывается, пробуйте XWayland: `npm start -- --ozone-platform=x11`
-(при доступном `DISPLAY`). Проверено на .250: Electron 45.2.3 с
-`--ozone-platform=wayland` открывает окно класса `craftcode-link` в Hyprland;
-`setWebRTCUDPPortRange` и остальные вызовы на Linux работают.
-
-### 3.1. Electron 45.2.3 без рабочего зеркала
-
-`npm ci` скачивает runtime через postinstall `electron`. Если
-`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` недоступен (на .250
-`fetch failed`), скачайте `electron-v45.2.3-linux-x64.zip` вручную (например,
-через `https://gh-proxy.com/https://github.com/electron/electron/releases/download/v45.2.3/...`),
-сверьте SHA-256 с `SHASUMS256.txt` (на .250: `a87fe741f6d121285117e574da6c9a2e65210d410123bbc04713b099add0263b`),
-распакуйте в `node_modules/electron/dist` и создайте `node_modules/electron/path.txt`
-с текстом `electron`.
-
-### 3.2. Keyring и профиль
-
-На Arch/Omarchy с Hyprland Chromium не распознаёт GNOME Keyring автоматически
-и выбирает `basic_text`, из-за чего профиль/чаты/группы отказывают
-(«Хранилище ключей ОС недоступно»). `src/main.cjs` при старте на Linux задаёт
-`--password-store=gnome-libsecret` (для KDE/Plasma — `kwallet6`), если
-пользователь не передал свой `--password-store`. Нужны запущенные
-`gnome-keyring-daemon` и `libsecret`/`secret-tool` (в Omarchy уже есть).
-`src/keystore.cjs` проверяет backend: при `basic_text`/недоступном keyring на
-Linux он использует локальный ключ `keystore-v1.key` (AES-256-GCM, файл `0600`
-в каталоге профиля) — без тихого `basic_text`. На .250 профиль создаётся и
-переживает перезапуск через `gnome_libsecret`.
-
-### 3.3. Выбор экрана/окна (xdg-desktop-portal-hyprland)
-
-На .250 `hyprland-preview-share-picker` (кастомный picker из Omarchy,
-прописанный в `~/.config/hypr/xdph.conf`) падает с panic
-`UninitializedField("physical_width")`, потому что монитор отдаёт
-`physicalWidth: 0`. Портал при этом возвращает ошибку ScreenCast. Рабочее
-решение — убрать `custom_picker_binary` из `~/.config/hypr/xdph.conf`
-(оставив `allow_token_by_default = true`), перезапустить
-`systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal` и
-использовать встроенный `hyprland-share-picker` (окно «Select what to share»:
-выбрать монитор/окно, «Share»).
-
-Поток в приложении: `sources('screen')` вызывает `desktopCapturer.getSources`,
-что на Wayland открывает один портал-диалог; выбранный `DesktopCapturerSource`
-кэшируется в main и переиспользуется в `setDisplayMediaRequestHandler` —
-второго диалога нет, `getDisplayMedia` сразу отдаёт живой поток PipeWire.
-
-## 4. Сборка пакета
-
-### 4.1. Портативный каталог
+### 3.2. AppImage
 
 ```bash
+cd /path/to/CRAFTCODE-LINK
+node scripts/build-linux-helpers.cjs
+node scripts/package-linux.cjs --require-electron --require-linux-helpers \
+  --appdir dist/linux/AppDir --force
+ARCH=x86_64 /path/to/appimagetool --no-appstream --runtime-file /path/to/runtime-x86_64 \
+  --comp zstd dist/linux/AppDir dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
+chmod +x dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
+# без FUSE2:
+./dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage --appimage-extract-and-run \
+  --ozone-platform=wayland
+```
+
+- Проверено на .250: AppImage 123 МБ (zstd) запущен с
+  `--appimage-extract-and-run`, создан профиль `AppImage`; окружение
+  `platform=linux`, `systemAudioSupported=true`, `systemAudioBackend=pipewire-monitor`,
+  AI-диагностика видит `opencode`.
+- AppImage не хранит setuid `chrome-sandbox`, но Chromium использует
+  user-namespace sandbox (на Arch/Omarchy работает). Launcher не добавляет
+  `--no-sandbox` сам; передавайте его явно только если user namespaces
+  запрещены.
+- AppImage не подписан (`signedByCRAFTCODE:false`), автообновление не
+  поддерживается.
+
+### 3.3. Standalone / разработка
+
+```bash
+mise use -g node@26        # или системный Node >= 22.12
 npm ci
-node scripts/package-linux.cjs
-# dist/linux/craftcode-link/
+node scripts/build-linux-helpers.cjs
+node scripts/check.cjs
+node scripts/package-linux.cjs --require-electron --require-linux-helpers \
+  --output dist/linux/craftcode-link --force
 ./dist/linux/craftcode-link/craftcode-link --ozone-platform=wayland
 ```
 
-Скрипт `scripts/package-linux.cjs` (CommonJS, только Node API) копирует:
-`src/` (с побайтовой сверкой), `package.json` (без devDependencies) и
-`package-lock.json`, 62 production-модуля из lock (только `linux-x64` prebuilds
-`sodium-native`/`udx-native`, без `.exe`/`.dll`), официальный Electron 45.2.3
-из `node_modules/electron/dist` в `electron/`, bash-launcher `craftcode-link`,
-`craftcode-link.desktop`, иконку `craftcode-link.png` (512×512),
-`THIRD-PARTY-NPM.txt` и `BUILD-INFO.json`. Флаги: `--output`, `--appdir`,
-`--arch x64`, `--electron-dist`, `--require-electron`, `--force`, `--help`.
+Переменные окружения для GUI из SSH удобно брать из
+`systemctl --user show-environment` (`XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`,
+`WAYLAND_DISPLAY`, `DISPLAY`, `HYPRLAND_INSTANCE_SIGNATURE`,
+`XDG_SESSION_TYPE=wayland`, `XDG_CURRENT_DESKTOP=Hyprland`).
 
-Launcher:
-- резолвит симлинки (работает как из каталога, так и через `/usr/bin/craftcode-link`);
-- передаёт `--ozone-platform-hint=auto`, если не задан явный `--ozone-platform=`;
-- передаёт `--craftlink-profile=default` (если пользователь не задал свой), чтобы
-  данные писались в XDG-каталог, а не в системный `/usr/lib` или `/opt`;
-- не отключает песочницу Chromium: при обычном (не setuid) `chrome-sandbox`
-  используется user-namespace sandbox (работает на Arch/Omarchy); `--no-sandbox`
-  можно передать только явно, если в системе запрещены user namespaces.
+### 3.4. Keyring и профили
 
-### 4.2. Пакет Arch
+- `main.cjs` на Linux выбирает `--password-store=gnome-libsecret`
+  (`kwallet6` для KDE/Plasma), если пользователь не передал свой
+  `--password-store`.
+- `src/keystore.cjs` отвергает `basic_text`; при недоступном Secret Service
+  создаёт `keystore-v1.key` (`0600`, AES-256-GCM, `CCLK1`) рядом с профилем.
+- Профиль: `~/.config/CRAFTCODE LINK/profiles/<имя>/` (лаунчер по умолчанию
+  передаёт `--craftlink-profile=default`), права `0700`/`0600`.
+- Проверка на .250: `link-direct-v1.bin` создаётся, переживает рестарт,
+  `gnome_libsecret` выбран; AI-отчёты и аудит — `0600`.
 
-`packaging/linux/PKGBUILD` собирается из локального архива исходников,
-ставит приложение в `/usr/lib/craftcode-link`, launcher — симлинк
-`/usr/bin/craftcode-link`, плюс `.desktop` и иконку. Electron берётся из
-зафиксированного npm `electron@45.2.3` (не из репозиторного пакета Arch —
-обоснование в комментарии PKGBUILD). Подробности команд — в
-`packaging/linux/README.md`. Сборка (`makepkg`) и запуск не требуют sudo;
-`pacman -U` требует прав root.
+## 4. Права и безопасность
 
-### 4.3. AppImage
+### 4.1. Системный звук
 
-`node scripts/package-linux.cjs --appdir dist/linux/AppDir` формирует AppDir
-(`AppRun`, `.desktop`, `.DirIcon`, иконка, `usr/lib/craftcode-link`), который
-дальше упаковывается вручную через `appimagetool`. Инструмент и FUSE2 в репо
-не поставляются; готового AppImage пока нет. **Проверяется на .250**.
+`parec --format=s16le --rate=48000 --channels=2 --device=@DEFAULT_MONITOR@`
+читает монитор устройства вывода по умолчанию (весь системный вывод, включая
+другие приложения; микрофон — отдельно через WebRTC). Привилегий не требует.
+Захват только «выбранного приложения» (как WASAPI application loopback в
+Windows) на Linux не реализован; в UI на Linux используется системный monitor.
 
-## 5. Где хранятся данные
+### 4.2. Remote Play / uinput
 
-Следуя XDG Base Directory (`app.getPath('appData')` на Linux):
+- `/dev/uinput` на .250 доступен пользователю `omarchy` через ACL (`uaccess`,
+  `crw-rw----+ root input`). Для постоянной настройки без активного seat:
+  ```bash
+  echo 'KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input"' | \
+    sudo tee /etc/udev/rules.d/70-craftlink-uinput.rules
+  sudo usermod -aG input "$USER"   # перелогиниться
+  ```
+- `link-input` создаёт временные `CRAFTCODE LINK Keyboard / Mouse / Gamepad`;
+  при EOF/ошибке уничтожает их (`UI_DEV_DESTROY`). Root не нужен, `ydotoold`
+  не требуется.
+- `availableSeatsLinux` возвращает `turn` при доступном хелпере и `/dev/uinput`.
+- Ограничения: абсолютные координаты мыши нормализованы на весь рабочий стол
+  (не на окно игры, без захвата/скрытия курсора); кириллица в текстовом вводе
+  зависит от активной XKB-раскладки; колесо только вертикальное; геймпад —
+  базовый uinput без XInput-слотов/вибрации. XInput/ViGEmBus остаётся
+  Windows-only.
+- **Оверлей (Shift+Ё)**: на Wayland всегда-поверх-чужого-окна клик-сквозной
+  оверлей без согласия композитора недоступен. В Linux-сборке оверлей отключён;
+  управление Remote Play доступно из основной панели LINK. X11/`gamescope`
+  fallback в этой итерации не реализован (задокументировано как ограничение).
+- Полный E2E-сценарий «гость .40 → хост .250» через UI Remote Play не
+  проверялся; проверены реальный `link-input` на .250 (ядро приняло события
+  mouse/keyboard/pad, устройства исчезают после закрытия) и интеграционная
+  обёртка `src/linux/input.cjs` + `src/play/device.cjs` (unit + реальный
+  бинарник на .250).
 
-- `~/.config/CRAFTCODE LINK/` — служебные файлы состояния и миграций хранилища
-  (`storage-location-v1.json`, `.craftcode-link-data-v1.json`,
-  `.craftcode-link-maintenance-v1.json`), а также lock-файлы;
-- `~/.config/CRAFTCODE LINK/profiles/default/` — рабочий профиль при запуске из
-  launcher с `--craftlink-profile=default` (`app.setPath('userData', anchor)`),
-  в т.ч. `link-direct-v1.bin` (профиль, зашифрован `gnome_libsecret`) и
-  `reports/diagnostics/` (журнал и ZIP диагностики);
-- `~/.config/CRAFTCODE LINK/profiles/<имя>/` — профили, созданные вручную
-  (`--craftlink-profile=<имя>`);
-- `~/Downloads/CRAFTCODE LINK/DM-<id>/` — принятые файлы личных чатов (по
-  действию получателя; на .250 и .40 проверено совпадение SHA-256);
-- каталог установки (`/usr/lib/craftcode-link` или `~/.local/...`) **не используется**
-  для записи профиля: launcher выбирает именованный профиль специально для этого.
+### 4.3. Игровая LAN / TUN
 
-Шифрование локальной базы и ключей выполняет `Electron safeStorage`; на .250
-используется `gnome_libsecret` (GNOME Keyring, коллекция `Default_keyring`),
-ключи переживают перезапуск. Fallback `linux_local_key` (`keystore-v1.key`,
-режим `0600`) включается только если Secret Service недоступен. Бэкап/перенос
-профиля: штатный экспорт `.cclprofile` (AES-256-GCM + scrypt), не копирование
-каталога вручную.
+- `link-game` (Linux) создаёт непостоянный TUN `craftlink0` через
+  `/dev/net/tun` + ioctl (`TUNSETIFF`, `SIOCSIFADDR`, `SIOCSIFNETMASK`,
+  `SIOCSIFMTU`, `SIOCSIFFLAGS`), адрес `10.x.y.1/24` из префикса комнаты,
+  MTU 1500, `UP`; default route/DNS/firewall не меняются; при закрытии
+  интерфейс и connected-маршрут исчезают.
+- Нужен `CAP_NET_ADMIN`. На .250:
+  ```bash
+  sudo setcap cap_net_admin+ep \
+    /usr/lib/craftcode-link/resources/app/bin/linux/link-game
+  getcap /usr/lib/craftcode-link/resources/app/bin/linux/link-game
+  # повторять после обновления пакета; альтернатива — запуск от root/polkit
+  ```
+  Без права хелпер возвращает `permission` с понятным сообщением, остальные
+  функции LINK работают.
+- В AppImage/`/tmp` `setcap` может не действовать (nosuid/tmpfs) — дайте
+  `CAP_NET_ADMIN` установленному пакету или запускайте с root/polkit.
+- Проверено на .250: установленный пакет с `setcap` поднял `craftlink0`
+  (`10.198.51.1/24`, MTU 1500), `gameStateTitle = «Игровая сеть подключена»`,
+  default route `via 192.168.0.1 dev enp2s0` не изменился; после отключения
+  `craftlink0` и маршрут исчезли. Сквозной матч между .40 и .250 не проводился
+  (на .40 запуск Windows-хелпера требует UAC-подтверждения, игра не
+  запускалась).
+- `link-route-watch` (netlink) и `link-audio` (PCM) собраны и проверены на .250.
 
-### 5.1. Сеть и брандмауэр
+### 4.4. AI-диагностика и приватность
 
-Для дружбы в одной LAN используется multicast `239.255.42.97:45864/udp`
-(интерфейс выбирается в настройках LINK: `direct({op:'settings', lan:'enp2s0'})`
-или через UI). На .250 при активном UFW понадобилось узкое правило
-`ufw allow from 192.168.0.40 to any port 45864 proto udp` (и для медиа-
-проверок — `45832:45863/udp`, `45831/tcp`, тестовый порт комнаты). Без него
-DHT-маршрут между .40 и .250 не поднимался, а после открытия порта дружба
-установилась за секунды. Правила ограничены IP .40; для постоянной работы
-добавляйте только необходимые порты из своей подсети.
+- Кнопка **AI-диагностика** в «Настройки → Диагностика» анализирует последний
+  сохранённый диагностический отчёт. Перед вызовом CLI строится сводка только
+  из разрешённых полей контракта, выполняется redaction (пути Windows/Linux/UNC,
+  IPv4/IPv6, MAC, email, пароли/токены/Bearer/JWT/PEM/`CCF1`, имя пользователя
+  и хоста, путь профиля).
+- Провайдеры: `opencode` (по умолчанию, если найден в PATH; `opencode run
+  --format default --title ... --file <временный отредактированный файл>
+  <короткое сообщение с correlation ID>`, без `--auto` и без shell),
+  `omarchy` (`omarchy agent prompt`, только вручную/по настройке, промпт в
+  argv), `custom` (команда из env `CRAFTLINK_AI_DIAG_CMD` или локального
+  `settings.json`, промпт через stdin). Временный файл создаётся в приватном
+  каталоге вне профиля и удаляется после запуска.
+- Результат сохраняется в `<profile>/reports/ai/LINK_AI_<ts>_<corr>.md`
+  (`0600`), туда же `context-<corr>.txt`, `settings.json`, `state.json`,
+  `audit.jsonl` — все `0600`, каталог `0700`.
+- Автотриггеры (`auto` по умолчанию **выключен** — явное согласие чекбоксом
+  «Автозапуск при сбоях»):
+  `INPUT_STOPPED`, `SCREEN_FROZEN`, `AUDIO_ISSUE` (маркеры диагностики,
+  срабатывают после остановки записи), `PLAY_INPUT/DEVICE/TIMEOUT/SEQUENCE/RATE/
+  UNSUPPORTED/DISCONNECTED` (переходы Remote Play), `RENDERER_CRASH`,
+  `GPU_CRASH`, `UI_UNRESPONSIVE`. Дедуп: 10 минут на код причины, не более 3
+  запусков в час (состояние переживает рестарт). `OTHER` и обычное закрытие
+  комнаты не триггерят.
+- Безопасные авто-фиксы — только из allowlist в `main.cjs`:
+  `INPUT_STOPPED`/`PLAY_*` → `release-play-inputs` (`play.stopInputs()`),
+  `SCREEN_FROZEN` → `clear-stale-capture-selection`, `AUDIO_ISSUE` →
+  `clear-stale-audio-grant`; лимит 15 минут на код и 2 фикса в час; каждый
+  результат пишется в `audit.jsonl`. LINK **не выполняет команды из ответа AI**
+  и не даёт AI-агенту `sudo`/сетевые/системные права.
+- Проверено на .250 (установленный пакет, профиль `pkgfinal`): реальный
+  `opencode run` через кнопку вернул отчёт с `ROOT CAUSE/EVIDENCE/...`,
+  `correlationId=5667b782-45a9-4b7a-9395-9fb96302170b`, авто-фикс
+  `clear-stale-audio-grant (ok)` и запись аудита; в контексте/отчёте нет
+  `/home/omarchy`, IP, имени профиля.
 
-## 6. Диагностика
+### 4.5. Прочее
+
+- **Пароль/секреты:** не логируются; AI-контекст редактируется; секреты не
+  коммитятся, тестовые данные фейковые.
+- **Обновления:** Windows-установщик и автообновление на Linux не работают;
+  обновляйте пакет/AppImage вручную.
+- **Трей/уведомления:** Windows-трей не портирован; на Wayland используются
+  уведомления/окно LINK.
+
+## 5. Диагностика и проверка
 
 ```bash
-node scripts/check.cjs
-npm test
-node scripts/package-linux.cjs --help
+node scripts/check.cjs                       # Syntax OK
+npm test                                     # на .250: 1281 tests, 0 fail, 15 skip
+node --test tests/ai-diagnostics.test.cjs tests/linux-input.test.cjs \
+  tests/game-linux-helpers.test.cjs tests/protected-audio.test.cjs
+node scripts/build-linux-helpers.cjs
 cat dist/linux/craftcode-link/BUILD-INFO.json
-# Проверка сессии/портала:
-echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
-systemctl --user status pipewire xdg-desktop-portal xdg-desktop-portal-hyprland
 ```
 
-Для запуска GUI из не-графического терминала брать env из
-`systemctl --user show-environment`. Внутри приложения доступна штатная
-диагностика (`src/diag`, `src/diagnostic-reports`: ZIP, redaction, checksums,
-correlation ID, reason codes). Точный перечень вывода и поведение на Wayland
-**проверяется на .250**. Секреты, токены и пароли в логи и отчёты не писать.
+Полезные пути:
+- диагностика: `~/.config/CRAFTCODE LINK/profiles/<имя>/reports/diagnostics/`
+  (`LINK_DIAG_*.jsonl` и `LINK_DIAG_*_<sha>.zip`);
+- AI: `~/.config/CRAFTCODE LINK/profiles/<имя>/reports/ai/`;
+- загрузки: `~/Downloads/CRAFTCODE LINK/DM-<id>/`.
 
-## 7. Ограничения Linux (MVP-1)
+## 6. Итоги приёмки на .250 (30.12.2026)
 
-| Подсистема | Статус | Комментарий |
-| --- | --- | --- |
-| Окно, профиль, чат, друзья, файлы | **работает (проверено)** | .250 Wayland: окно, профиль, дружба с .40 (маршрут `lan`), чат и файлы в обе стороны, SHA-256 совпал |
-| Звонки, микрофон, демонстрация экрана | **работает (видео проверено)** | Комната/звонок Windows↔Linux: `На связи`; экран Linux→Windows (портал PipeWire/`hyprland-share-picker`) и Windows→Linux — декодированные кадры 1920×1080; микрофон на .250 не проверялся (нет устройства) |
-| Диагностика (ZIP) | **работает (проверено)** | ZIP с обеих сторон: `README_RU.txt`, `events.jsonl`, `summary.json`, `manifest.json`, `SHA256SUMS.txt`; `platform: linux/win32`, `complete: true`; утечек путей/имён/IP нет |
-| HIDMaestro / Remote Play (виртуальный геймпад) | не работает | Windows-драйвер/SDK с правами администратора; для Linux нужна отдельная реализация (например, `uinput`/`evdev`), MVP-2 |
-| Оверлей поверх игры в Wayland | не работает | Wayland не разрешает глобальный оверлей поверх окон без поддержки композитора; возможен X11/gamescope fallback, MVP-2 |
-| Wintun / игровая LAN | не работает | Windows-адаптер; под Linux требуется `/dev/net/tun` + права `CAP_NET_ADMIN`/polkit, MVP-3 |
-| WASAPI loopback / звук экрана | не работает | Windows-специфичный захват; аналог на Linux — PipeWire monitor источника вывода, **проверяется на .250** в MVP-2 |
-| Автообновление с GitHub | не работает | `src/update-service.cjs` рассчитан на установщик Windows x64 (`Этот установщик предназначен для Windows x64`); в Linux обновление ручное |
-| `--no-sandbox` | не используется по умолчанию | Chromium запускается со штатной песочницей через user namespaces (проверено на .250: Electron 45.2.3 из npm, `chrome-sandbox` не setuid) |
-| Нативные N-API пребилды `linux-x64` | **работает** | `sodium-native@5.2.0`, `udx-native@1.22.1` из npm; HyperDHT и LAN-дружба с .40 работают на Electron 45.2.3 |
-| Тесты `npm test` на Linux | 2 известных падения | финально 1229 pass / 2 fail / 15 skip: `tests/game-files.test.cjs` («three admitted LAN clients…», игровая LAN-передача файлов) падает и на чистом main (тайминг/race, не MVP-1); `tests/group-files.test.cjs` нестабилен на .250 |
+| Сценарий | Результат |
+| --- | --- |
+| `npm test` Linux | **PASS**: tests 1281, pass 1266, fail 0, skip 15 (133 с) |
+| `npm test` Windows (.40) | **PASS** после кросс-платформенной правки `keystore.test.cjs` (см. журнал) |
+| `npm run pack:win` (.40) | **PASS**: `out/CRAFTCODE-LINK-0.9.2-win-x64`, все helper-бинарники и Electron проверены; запуск упакованного exe и диагностика — PASS |
+| `makepkg` + `pacman -U` (.250) | **PASS**: 0.9.2-2, установлен, запущен Wayland-профиль `pkgfinal` |
+| AppImage (.250) | **PASS**: 123 МБ, запуск `--appimage-extract-and-run` |
+| Чат / файлы .40↔.250 | **PASS** (новые сообщения и файлы `linux-pkg.txt`/`windows-pkg.txt`, SHA-256) |
+| Звонок + экран Linux→Windows | **PASS**: VP8 1920×1080 29–30 FPS, direct UDP, RTT 3–10 мс; звук tx 127 кбит/с → rx jitter 10 мс, buffer 94 мс, concealed 0 |
+| Звонок + экран Windows→Linux | **PASS**: VP8 1920×1080 29 FPS, direct UDP; звук tx 192–194 кбит/с → rx jitter 10 мс, buffer 36 мс, concealed 0 |
+| AI-диагностика (кнопка + авто-фикс + аудит) | **PASS** на .250 с реальным `opencode` |
+| Игровая LAN TUN (.250) | **PASS** для TUN/прав/маршрутов/cleanup; сквозной матч .40↔.250 — NOT TESTED |
+| uinput-ввод | **PASS** для реального хелпера/ядра и обёртки на .250; полный E2E Remote Play .40→.250 — NOT TESTED |
+| Оверлей Shift+Ё | **NOT TESTED/ограничение**: отключён на Wayland (нет клик-сквозного always-on-top без композитора) |
 
-## 8. Безопасность и права
+## 7. Частые проблемы
 
-- **Без `sudo`:** установка из исходников, `npm ci`, `package-linux.cjs` и запуск
-  не меняют системные службы, брандмауэр, маршруты и настройки роутера.
-- **Портал:** доступ к экрану/окну и микрофону выдаётся только диалогом
-  `xdg-desktop-portal-hyprland` по явному согласию пользователя; приложение
-  не получает доступ ко всем окнам без выбора.
-- **Права к данным:** каталог профиля создаётся с режимом `0700`; ключ базы
-  защищён через `Electron safeStorage` (бэкенд на .250 **проверяется на .250**).
-  При отсутствии keyring возможна деградация: это нужно проверить и честно
-  сообщить пользователю, не включая тихий fallback без предупреждения.
-- **Ключи:** при `gnome_libsecret` ключи профиля/чатов хранятся в GNOME
-  Keyring; при недоступном Secret Service на Linux создаётся локальный ключ
-  `keystore-v1.key` (`0600`, AES-256-GCM) — это лучше `basic_text`, но слабее
-  keyring; файл лежит внутри LUKS-раздела.
-- **`--no-sandbox`:** не добавляется автоматически; передавайте сами только
-  при блокировке user namespaces. Wayland-портал остаётся границей доступа к
-  экрану/микрофону.
-- **Секреты:** не логировать пароли, токены, ключи и личные данные; тестовые
-  профили — только синтетические.
+- **Нет системного звука:** проверьте `which parec`, PipeWire, что экран
+  выбран с включённым «Звук компьютера/системы»; `pactl info` должен работать
+  с `XDG_RUNTIME_DIR=/run/user/1000`.
+- **Игровая LAN: «нужны права CAP_NET_ADMIN»:** выполните `setcap` из §4.3 или
+  запустите от root; проверьте `/dev/net/tun`.
+- **Remote Play: нет ввода:** `ls -l /dev/uinput`, ACL/группа `input`;
+  проверьте `resources/app/bin/linux/link-input --check` (должно быть `ready`).
+- **AI-диагностика недоступна:** `command -v opencode` (или `omarchy`), либо
+  задайте `CRAFTLINK_AI_DIAG_CMD`; отчёт должен быть сохранён (остановите
+  запись).
+- **Чёрный экран/портал:** проверьте `systemctl --user status
+  xdg-desktop-portal xdg-desktop-portal-hyprland`; в `~/.config/hypr/xdph.conf`
+  не должно быть `custom_picker_binary = hyprland-preview-share-picker` (баг
+  `physicalWidth:0`), бэкап исходного файла — `xdph.conf.bak-craftlink`.
 
-## 9. Вклад в разработку
+## 8. Связанные документы
 
-1. Прочитать `AGENTS.md`, `KICKOFF.md`, `docs/LINUX_PORT_PLAN_RU.md` и
-   `docs/LINUX_PORT_PROGRESS_RU.md`.
-2. Работать в форке, ветка `feature/linux-port` от `main`; не ломать
-   Windows-сборку (`npm run pack:win`, `node scripts/check.cjs`, `npm test`).
-3. Платформенные ветки держать в коде по `process.platform`, не выдумывать
-   факты о Linux-поведении: указывать PASS / BLOCKED / NOT TESTED и notes
-   «проверяется на .250» до реального прогона.
-4. Новые файлы упаковки: `scripts/package-linux.cjs`,
-   `packaging/linux/{craftcode-link.desktop,PKGBUILD,README.md}`, `docs/LINUX_RU.md`.
+- `docs/LINUX_PORT_PROGRESS_RU.md` — журнал, коммиты, блокеры.
+- `docs/LINUX_PORT_PLAN_RU.md` — этапы и архитектура.
+- `docs/LINUX_ACCEPTANCE_RU.md` — сценарии приёмки владельца.
+- `docs/LINUX_TEST_PLAN_RU.md` — уровни L0–L4.
+- `docs/LINUX_SECURITY_REVIEW_RU.md` — угрозы/меры.
+- `packaging/linux/README.md`, `PKGBUILD`, `craftcode-link.desktop`.

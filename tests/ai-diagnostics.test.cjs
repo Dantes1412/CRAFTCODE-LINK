@@ -152,7 +152,7 @@ test('manual run sends only edited data through a temp file, redacts the answer 
   const initial=await ai.command({op:'status'});
   assert.equal(initial.enabled,true);
   assert.equal(initial.provider,'opencode');
-  assert.equal(initial.auto,true);
+  assert.equal(initial.auto,false);
   assert.equal(initial.running,false);
   assert.equal(initial.lastCorrelationId,null);
   assert.equal(initial.lastError,null);
@@ -288,6 +288,7 @@ test('concurrent runs are single-flight and status reflects an active run',async
 test('auto triggers use reason codes, per-code cooldown, hourly cap and honor auto off',async t=>{
   const spawn=fakeSpawn({stdout:OK_ANSWER});
   const {ai,clock}=await makeAI(t,{spawn,options:{cooldownMs:1000,maxPerHour:3}});
+  assert.equal((await ai.command({op:'settings',auto:true})).auto,true);
   const marker={event:'diagnostics.marker',fields:{markerKind:'AUDIO_ISSUE'}};
   let result=await ai.observe(marker);
   assert.equal(result.ok,true);
@@ -355,6 +356,7 @@ test('auto-fix uses only the allowlist, has its own limits, catches errors and w
   };
   const spawn=fakeSpawn({stdout:OK_ANSWER});
   const {ai,profile,clock}=await makeAI(t,{spawn,fixes,options:{cooldownMs:100,maxPerHour:10,fixCooldownMs:10000,maxFixesPerHour:2}});
+  assert.equal((await ai.command({op:'settings',auto:true})).auto,true);
   let result=await ai.observe({event:'diagnostics.marker',fields:{markerKind:'AUDIO_ISSUE'}});
   assert.equal(result.ok,true);
   assert.equal(fixCalls.length,1);
@@ -404,6 +406,7 @@ test('auto-fix uses only the allowlist, has its own limits, catches errors and w
   const failing=await makeAI(t,{spawn:spawnFail,fixes:{SCREEN_FROZEN:{id:'broken-fix',run:async()=>{
     throw new Error('fix failed at /home/alice/secret token=abc12345');
   }}},options:{fixCooldownMs:10000,maxFixesPerHour:1}});
+  assert.equal((await failing.ai.command({op:'settings',auto:true})).auto,true);
   result=await failing.ai.observe({event:'diagnostics.marker',fields:{markerKind:'SCREEN_FROZEN'}});
   assert.equal(result.ok,true);
   assert.equal(result.fix.action,'broken-fix');
@@ -450,7 +453,7 @@ test('settings persist at 0600, load on restart, validate strictly and state sur
   const {ai,profile}=await makeAI(t,{spawn});
   const dir=path.join(profile,'reports','ai');
   let status=await ai.command({op:'status'});
-  assert.equal(status.auto,true);
+  assert.equal(status.auto,false);
   assert.equal(status.enabled,true);
   assert.equal(status.provider,'opencode');
   assert.equal(status.providerPreference,'auto');
@@ -492,6 +495,7 @@ test('settings persist at 0600, load on restart, validate strictly and state sur
   const clock={value:1700000000000};
   const spawnA=fakeSpawn({stdout:OK_ANSWER});
   const first=await makeAI(t,{spawn:spawnA,now:()=>clock.value,options:{cooldownMs:10000}});
+  assert.equal((await first.ai.command({op:'settings',auto:true})).auto,true);
   const triggered=await first.ai.observe({event:'diagnostics.marker',fields:{markerKind:'AUDIO_ISSUE'}});
   assert.equal(triggered.ok,true);
   assert.equal(spawnA.calls.length,1);

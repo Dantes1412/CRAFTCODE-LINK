@@ -142,3 +142,19 @@ renderer `src/renderer/*`, WebRTC, Direct/HyperDHT, группы, файлы, д
 - **Тесты**: `tests/game-files.test.cjs` падает на Linux и на чистом main
   (игровая LAN-передача файлов, вероятно тайминг); `tests/group-files.test.cjs`
   чувствителен к нагрузке CPU.
+
+## 5. Статус выполнения (30.12.2026, продолжение сессии)
+
+| Этап | Статус | Итог |
+| --- | --- | --- |
+| MVP-1: Electron, Wayland, keystore, друзья, чат, файлы, звонок, экран через портал, диагностика | **DONE / PASS** | .40↔.250, 0 падений `npm test` на .250 (1281 тест, 15 skip) |
+| MVP-2: системный звук | **DONE / PASS** | PipeWire/PulseAudio monitor (`parec`), проверено в обе стороны по диагностическим метрикам (tx kbps / rx jitter+buffer) |
+| MVP-2: ввод Remote Play | **DONE (хелпер + обёртка)**, E2E не проверен | Go uinput хелпер (keyboard/mouse/gamepad), реальные события ядра на .250; интеграция в `play/device.cjs`; полный UI-сценарий .40→.250 — NOT TESTED |
+| MVP-2: оверлей Shift+Ё | **ОГРАНИЧЕНИЕ** | Wayland: отключён и задокументирован; X11/`gamescope` fallback не реализован |
+| MVP-3: игровая LAN | **DONE (TUN/Go-хелперы)**, сквозной матч не проверен | `link-game` (TUN), `link-route-watch`, `link-audio`; установленный пакет с `setcap` поднимает/убирает `craftlink0`, default route не меняет; Windows↔Linux матч — NOT TESTED |
+| AI-диагностика | **DONE / PASS** | кнопка, автотриггеры/дедуп/rate-limit, allowlist авто-фиксов, аудит, redaction, correlation ID; реальный `opencode run` на .250 |
+| Упаковка | **DONE / PASS** | PKGBUILD + `makepkg` + `pacman -U` + запуск; AppImage + запуск; Windows `pack:win` + запуск упакованного exe |
+| Обновления/трей | **ВНЕ ОБЪЁМА** | Windows-only/ручное обновление; Wayland-уведомления |
+
+Подробности, коммиты, ограничения и блокеры — в
+`docs/LINUX_PORT_PROGRESS_RU.md` (разделы 9–10) и `docs/LINUX_RU.md`.

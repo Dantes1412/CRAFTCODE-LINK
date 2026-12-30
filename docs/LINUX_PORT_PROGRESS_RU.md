@@ -19,12 +19,12 @@
 | Демонстрация экрана .40→.250 | **PASS** | Linux: `Экран · WinSmoke В эфире`, `remoteVideo` 1920×1080, кадр декодирован |
 | Голос/микрофон .250 | **NOT TESTED** | наличие микрофона на .250 не проверялось; звук в звонке не тестировался |
 | Диагностический ZIP на обеих сторонах | **PASS** | 5 файлов, SHA256SUMS, `platform linux/win32`, redaction OK |
-| `npm test` на Linux | **PASS с 2 известными падениями** | финально: tests 1246, pass 1229, fail 2, skip 15; `game-files.test.cjs` (есть и на чистом main) и нестабильный `group-files.test.cjs`; `keystore.test.cjs` и `playtest-package.test.cjs` — 6/6 |
-| Сборка Linux-пакета `scripts/package-linux.cjs` | **PASS (собрано и запущено)** | см. §6 |
-| `makepkg`/AppImage | **NOT TESTED** | черновики в `packaging/linux/` |
-| MVP-2 (Remote Play: ввод/звук/оверлей) | **NOT STARTED** | план в `docs/LINUX_PORT_PLAN_RU.md` |
-| MVP-3 (игровая LAN/TUN) | **NOT STARTED** | Windows-only, UI недоступно |
-| AI-диагностика в LINK | **NOT STARTED** | есть внешний `agent-diagnostics` на .250 |
+| `npm test` на Linux | **PASS, 0 падений** | 30.12.2026 (продолжение): tests 1281, pass 1266, fail 0, skip 15; см. §9–§10 |
+| Сборка Linux-пакета `scripts/package-linux.cjs` | **PASS (собрано и запущено)** | standalone + AppDir + 4 Go-хелпера; см. §6, §10 |
+| `makepkg`/AppImage | **PASS** | `makepkg` 0.9.2-2 + `pacman -U` + запуск; AppImage 123 МБ + запуск; см. §10 |
+| MVP-2 (Remote Play: ввод/звук/оверлей) | **PASS частично** | звук: PipeWire monitor в обе стороны (метрики); ввод: uinput-хелпер и обёртка проверены на .250; оверлей Wayland отключён/задокументирован; см. §9–§10 |
+| MVP-3 (игровая LAN/TUN) | **PASS (TUN/Go-хелперы)** | TUN + setcap + cleanup на .250; сквозной матч .40↔.250 не проверялся; см. §10 |
+| AI-диагностика в LINK | **PASS** | кнопка + автотриггеры + аудит; реальный `opencode run` на .250; см. §9–§10 |
 
 Документы, созданные в этой сессии:
 - `docs/LINUX_PORT_PLAN_RU.md` — план этапов MVP-1…5, архитектура, риски.
@@ -241,3 +241,191 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
 - **Что осталось на момент записи:** `pack:win`, `makepkg`/AppImage,
   интеграция uinput-хелпера, TUN/TAP Go-хелперы, AI-диагностика и финальная
   приёмка (детали ниже по журналу).
+
+## 10. Финал продолжения — 30.12.2026 (04:00–04:30)
+
+### 10.1. Коммиты и субагенты
+
+- `1599ae0` — Linux MVP-2/3: system audio, uinput input, TUN LAN helpers,
+  AI diagnostics, packaging. Перед ним `de6fc5f` (audio) и `dbe7e6c`
+  (исправления тестов). Всё в `feature/linux-port`, форк
+  `Dantes1412/CRAFTCODE-LINK`, `main` не менялся.
+- Субагенты (5 ролей, модели deepseek-v4.1-flash / hy4-flash):
+  1) архитектор-программист (deepseek) — три задачи: Linux TUN/route-watch/
+     loopback go-хелперы, uinput-хелпер, AI-диагностика;
+  2) QA-инженер (hy4) — тесты/смоук (см. `docs/LINUX_TEST_PLAN_RU.md`);
+  3) ревьюер безопасности/приватности (deepseek) — см.
+     `docs/LINUX_SECURITY_REVIEW_RU.md` (дополнение ниже);
+  4) UX/приёмочный сценарист (hy4) — см. `docs/LINUX_ACCEPTANCE_RU.md`;
+  5) DevOps/упаковка (hy4) — см. `packaging/linux/README.md` и §10.3.
+- Результаты субагентов сведены вручную; их отчёты зафиксированы в
+  соответствующих документах.
+
+### 10.2. Тесты, Windows, Linux-хелперы
+
+- `npm test` на .250 после всех изменений: **tests 1281, pass 1266, fail 0,
+  skipped 15, duration 133.1 с** (без Electron-зависимостей; `tests/` 147
+  файлов). `node --test tests/ai-diagnostics.test.cjs tests/linux-input.test.cjs
+  tests/game-linux-helpers.test.cjs tests/route-watch.test.cjs
+  tests/protected-audio.test.cjs` на .250 — 43/43 PASS.
+- `node scripts/build-linux-helpers.cjs` на .250 — 4 статических ELF amd64
+  (`GOAMD64=v1`, `CGO_ENABLED=0`, stripped):
+  `link-game efa0b710…`, `link-route-watch 1ad7642e…`,
+  `link-audio abd45f4e…`, `link-input a30f412c…`.
+- **Windows .40:** `npm run pack:win` (Go из
+  `E:\Voice and mesdg\CRAFTCODE-LINK-RemotePlay\tools\go`, модули из
+  `.gopath` скопированы в temp) — **PASS**: `out/CRAFTCODE-LINK-0.9.2-win-x64`,
+  Electron SHA-256 проверен, WGC/link-play/link-audio/link-game/link-route-watch/
+  link-peer-turn собраны и упакованы, `verifyLibraryInventory`/privacy проверки
+  прошли. Запущен упакованный `CRAFTCODE-LINK.exe` с профилем `win-pkg-smoke`:
+  `environment.platform=win32`, `systemAudioBackend=wasapi`, профиль
+  `link-direct-v1.bin` создан, диагностика start/marker/stop — «Отчёт готов»,
+  AI-вкладка присутствует (провайдер не найден — на .40 нет `opencode`, ожидаемо).
+- Первый полный `npm test` на .40 дал 2 падения в `tests/keystore.test.cjs`,
+  не связанных с логикой Windows: проверка POSIX-режима `0600` (Windows
+  синтезирует `0666`) и создание symlink без Developer Mode (`EPERM`). Тест
+  исправлен кроссплатформенно (POSIX-режим проверяется не на win32; symlink-
+  тест делает `t.skip` только при `EPERM/EACCES` на win32), после чего
+  `node --test tests/keystore.test.cjs` — 5 pass, 1 skip, 0 fail.
+- **Полный `npm test` на .40 после правки:** **PASS** — tests 1281, pass 1277,
+  fail 0, skipped 4, duration 133.5 с. Windows-сборка и Playtest allowlist не
+  сломаны; `tests/playtest-package.test.cjs` 6/6 PASS.
+
+### 10.3. Упаковка (PKGBUILD, AppImage, standalone)
+
+- `packaging/linux/PKGBUILD` исправлен по результатам реальной сборки:
+  `depends=('alsa-lib' 'glib2' 'gtk3' 'libx11' 'mesa' 'nss')` (в Arch нет
+  пакета `libgbm` — `libgbm.so.1` принадлежит `mesa`), `makedepends` включает
+  `go`/`npm`, `options=('!strip' '!debug')` (сохранить байты Electron/Go),
+  `package()` создаёт `/usr/bin` и переходит в исходный каталог, `build()`
+  поддерживает `CRAFTLINK_ELECTRON_DIST` (офлайн-сборка без скачивания
+  Electron), `package-linux.cjs --require-linux-helpers` кладёт 4 хелпера в
+  `resources/app/bin/linux`.
+- `makepkg -f --nocheck` в `/tmp/craftlink-pkgbuild`: **PASS**,
+  `craftcode-link-0.9.2-2-x86_64.pkg.tar.zst` 127 МБ. `pacman -U` установил
+  `/usr/lib/craftcode-link`, `/usr/bin/craftcode-link`, `.desktop`, иконку;
+  `chrome-sandbox` — `4755 root:root`; `link-game` получил
+  `cap_net_admin=ep`. Запуск `/usr/bin/craftcode-link --craftlink-profile=pkgfinal
+  --ozone-platform=wayland --remote-debugging-port=9231` — **PASS** (CDP, профиль,
+  звук monitor, AI).
+- AppImage собран `appimagetool` (скачан через gh-proxy, runtime-x86_64 — тоже;
+  `--runtime-file`), `ARCH=x86_64 --comp zstd`: **PASS**,
+  `dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage` 123 МБ. Запуск с
+  `--appimage-extract-and-run --craftlink-profile=appimgtest --ozone-platform=wayland`
+  — **PASS** (CDP, профиль `AppImage`, `systemAudioBackend=pipewire-monitor`,
+  AI-провайдер `opencode`). `StartupWMClass=craftcode-link` добавлен в
+  `.desktop`, autostart описан в `docs/LINUX_RU.md`.
+- Установлены на .250 (для сборки/проверки): `go` (2:1.27.4-1, повторная
+  попытка после таймаута зеркала), `npm` 12.2.3-1 (+`node-gyp`, `nodejs-nopt`,
+  `semver`). `packaging/linux/README.md` обновлён (хелперы, права, AppImage,
+  sandbox).
+
+### 10.4. MVP-2: звук, ввод, оверлей
+
+- **Звук:** `src/linux/audio.cjs` + `ProtectedAudio` Linux-ветка + нормализация
+  `audioMode='system'` в `main.cjs` + UI. Проверено:
+  - .250 standalone: `tests/protected-audio.test.cjs` 9/9; реальный захват тона
+    440 Гц (`paplay` → `parec`) — 353280 байт, 4-байтовое выравнивание,
+    peak=13107.
+  - **Linux→Windows** (установленный пакет .250, ПК .40): экран 1920×1080 VP8
+    29–30 FPS, direct UDP, RTT 3–10 мс; отправитель Linux `system.txKbps`
+    до 127 кбит/с, получатель Windows `system.jitterMs=10`,
+    `bufferMs=94`, `concealed=0`; звук шёл во время реального тона.
+  - **Windows→Linux** (dev Electron .40 с `run-win/bin`, установленный пакет
+    .250): экран 1920×1080 VP8 29 FPS; отправитель Windows `system.txKbps`
+    192–194 кбит/с, получатель Linux `jitterMs=10`, `bufferMs=36`,
+    `concealed=0`. `link-audio.exe` в процессе.
+- **Ввод:** `native/linux-input/main.go` (uinput: `CRAFTCODE LINK Keyboard`,
+  `Mouse`, `Gamepad`), `src/linux/input.cjs`, `src/play/device.cjs` (Linux
+  default -> `openLinuxDevice`/`availableSeatsLinux`; тесты с инъекцией
+  launch сохраняют Windows-протокол). На .250 `go test ./...` 8/8, `--check`
+  `ready`, реальные события ядра прочитаны через evdev (`BTN_LEFT`, `ABS_X/Y`,
+  `REL_WHEEL`, `KEY_LEFT`, `KEY_ESC`, `KEY_A`, `Shift`, `pad`), устройства
+  исчезают после EOF. Node-тесты `tests/linux-input.test.cjs` 13/13.
+  Ограничения: абсолютные координаты на весь экран, кириллица зависит от
+  XKB-раскладки, колесо вертикальное, геймпад базовый без вибрации/слотов.
+- **Оверлей Shift+Ё:** на Wayland отключён в `main.cjs`
+  (`overlay: undefined`), управление Remote Play остаётся в основной панели
+  LINK; X11/`gamescope` fallback не реализован. Задокументировано в
+  `docs/LINUX_RU.md`, `packaging/linux/README.md`.
+- Полный E2E Remote Play `.40→.250` через UI (выбор окна, запрос места,
+  принятие, ввод гостем) не автоматизирован; проверены хелпер, ядро и
+  обёртка/интеграция.
+
+### 10.5. MVP-3: игровая LAN
+
+- `native/game-lan/main_linux.go` (TUN `craftlink0`, ioctl-настройка адреса
+  /24/MTU/UP, HMAC-протокол как в Windows, abstract-lock, коды ошибок),
+  `native/route-watch/main_linux.go` (netlink, `CCROUTE1`/`C`),
+  `native/loopback/main_linux.go` (`CCPCM01`+`parec`),
+  `src/game/linux.cjs`, `src/core/route-watch.cjs` (Linux-ветка),
+  `src/game/windows.cjs` (диспетчер Linux + сообщения ошибок).
+- Проверки субагента на .250 (в `/tmp`, root/sudo для TUN): Go-тесты/vet — OK,
+  живой `link-game` создал `craftlink0`, `10.222.133.2/24`, MTU 1500; пакеты
+  ходят в обе стороны (UDP-инъекция→TUN и TUN→кадр), default route не менялся,
+  второй экземпляр `busy`, после EOF интерфейс/маршрут исчезли; `link-route-watch`
+  выдавал `C` при создании/удалении; `link-audio` отдал `CCPCM01` + PCM,
+  `--window-audio` → код 1.
+- Проверка через установленный пакет LINK на .250 (с `setcap` на
+  `/usr/lib/.../link-game`): `game-create` + `game-enable` → UI «Игровая сеть
+  подключена», `craftlink0` с `10.198.51.1/24`, helper запущен; `game-disable`
+  → интерфейс и helper исчезли, default route не изменился.
+- Сквозной матч между .40 и .250 не проводился (на .40 Windows-хелпер требует
+  UAC-подтверждения; игра не запускалась). Проверены TUN, права, маршруты,
+  cleanup и Go-юниты.
+
+### 10.6. AI-диагностика в LINK
+
+- Новые `src/ai-diagnostics.cjs`, `src/renderer/ai-diagnostics.mjs`,
+  `tests/ai-diagnostics.test.cjs`; интеграция в `main.cjs` (`sendEvent`,
+  `watchWindow.observe`, `diagnostics` stop после маркера, allowlist
+  авто-фиксов `release-play-inputs`/`clear-stale-capture-selection`/
+  `clear-stale-audio-grant`), `preload.cjs`, `index.html` (+ CSS/EN-строки),
+  `app.mjs` (`bindAiDiagnostics`, обновление при открытии вкладки).
+- Тесты: 10/10 в `tests/ai-diagnostics.test.cjs` (redaction, fake spawn,
+  таймаут/SIGKILL, single-flight, автотриггеры/cooldown/лимит, allowlist
+  фиксов/аудит, настройки 0600, custom stdin, UI-хелпер).
+- Реальная проверка на .250 (установленный пакет, профиль `pkgfinal`): запись
+  диагностики → маркер `AUDIO_ISSUE` → стоп → клик «AI-диагностика» →
+  `opencode run` (v2.7.0, `--file` во временном каталоге, без `--auto`) →
+  отчёт с `ROOT CAUSE/EVIDENCE/...`; `correlationId=5667b782-45a9-4b7a-9395-
+  9fb96302170b`; авто-фикс `clear-stale-audio-grant (ok)` и запись в
+  `audit.jsonl`; `context-*.txt`/отчёт/аудит `0600`, в них нет `/home/omarchy`,
+  IP и имени профиля. `auto` по умолчанию **выключен** (принцип явного
+  согласия; включается чекбоксом «Автозапуск при сбоях»); `opencode` — основной
+  провайдер, `omarchy` — fallback/вручную, `custom` — через stdin.
+
+### 10.7. Финальная кроссплатформенная приёмка (.40↔.250)
+
+- Дружба/онлайн: профили `win-smoke`/`smoke6`, `state=friend`, `status=online`,
+  маршрут `lan` (оба видят друг друга в `near`).
+- Чат: Linux→Windows и Windows→Linux — новые сообщения доставлены/получены
+  (`L2W smoke 30.12 …`, `W2L smoke 30.12 …`).
+- Файлы: Linux→Windows `linux-pkg.txt` (28 Б, `saved`, содержимое
+  `from-linux-pkg-1798593290260`); Windows→Linux `windows-pkg.txt` (30 Б,
+  `saved`, SHA-256 `8877ce8f…` совпал с содержимым).
+- Звонок/экран/звук: см. §10.4 (обе стороны, 1920×1080, direct UDP; системный
+  звук в обе стороны по диагностическим метрикам).
+- Игровая LAN: см. §10.5.
+- AI-диагностика: см. §10.6 (ручной запуск и авто-фикс/аудит; автотриггеры по
+  reason codes покрыты тестами; в реальном сценарии маркер `AUDIO_ISSUE`
+  отработал после остановки записи).
+- Пакеты: PKGBUILD/AppImage/Windows pack — см. §10.2–§10.3.
+
+### 10.8. Что осталось / не проверено
+
+1. Полный E2E Remote Play `.40→.250` через UI (включая оверлей на X11/
+   `gamescope`, которого нет) — не проверялся; uinput-хелпер и интеграция
+   проверены отдельно.
+2. Сквозной матч игровой LAN `.40↔.250` (Windows-хелпер требует UAC; игра не
+   запускалась) — не проверялся.
+3. Голос/микрофон на .250 (физический микрофон отсутствует/не проверялся);
+   системный звук проверен.
+4. `--no-sandbox` fallback для систем с запрещёнными user namespaces не
+   автоматизирован (на .250 sandbox работает через user namespaces и для
+   установленного пакета, и для AppImage).
+5. `opencode`/`omarchy` на .40 отсутствуют — AI-провайдер на Windows не
+   проверялся вживую (модуль кросс-платформенный, UI открывается).
+6. `/etc/udev/rules.d` постоянное правило для `uinput` не создавалось: на .250
+   работает ACL `uaccess` для `omarchy`; команда правила приведена в
+   `docs/LINUX_RU.md`.

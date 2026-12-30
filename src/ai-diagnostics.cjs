@@ -33,7 +33,8 @@ const REASON_CODES=Object.freeze([
 const REASON_SET=new Set(REASON_CODES);
 const CONTROL_SET=new Set(CONTROL_REASONS);
 const MARKER_SET=new Set(MARKERS);
-const DEFAULT_SETTINGS=Object.freeze({auto:true,provider:'auto'});
+// Explicit consent by default: automatic AI runs are opt-in in the UI.
+const DEFAULT_SETTINGS=Object.freeze({auto:false,provider:'auto'});
 const AUDIT_RESULTS=new Set(['ok','failed','rate-limited']);
 const REPORT_NAME_RE=/^LINK_AI_\d+_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/;
 

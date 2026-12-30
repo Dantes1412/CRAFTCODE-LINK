@@ -87,10 +87,12 @@ chmod +x dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
 ./dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage --ozone-platform=wayland
 ```
 
-AppImage не сохраняет setuid у `chrome-sandbox`; launcher определяет это и
-использует `--no-sandbox` (или запускайте с `--appimage-extract-and-run`, если
-нет FUSE2). Для Arch предпочтителен PKGBUILD. AppImage не подписан
-(`signedByCRAFTCODE:false`).
+AppImage не сохраняет setuid у `chrome-sandbox`, поэтому Chromium использует
+user-namespace sandbox (на Arch/Omarchy unprivileged user namespaces включены —
+проверено запуском на .250). Launcher не отключает sandbox сам; `--no-sandbox`
+можно передать только явно, если в системе user namespaces запрещены. Если
+нет FUSE2, запускайте с `--appimage-extract-and-run`. Для Arch предпочтителен
+PKGBUILD. AppImage не подписан (`signedByCRAFTCODE:false`).
 
 ## 4. Права и безопасность
 

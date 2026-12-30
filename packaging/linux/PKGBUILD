@@ -9,7 +9,9 @@ pkgdesc='Desktop voice and screen sharing with local profiles, LAN, HyperDHT, XM
 arch=('x86_64')
 url='https://github.com/CRAFTCODE-CJD/CRAFTCODE-LINK'
 license=('MIT')
-depends=('alsa-lib' 'glib2' 'gtk3' 'libgbm' 'libx11' 'nss')
+# Keep the pinned Electron/Chromium runtime and static Go helpers byte-exact.
+options=('!strip' '!debug')
+depends=('alsa-lib' 'glib2' 'gtk3' 'libx11' 'mesa' 'nss')
 makedepends=('nodejs' 'npm' 'go')
 optdepends=('pipewire: audio and screen capture on Wayland'
             'libpulse: parec for PipeWire/PulseAudio monitor system audio'
@@ -74,7 +76,7 @@ build() {
   # 'electron' package. package-lock.json pins 45.2.3 and its SHA-256; the
   # distro package version can drift and change Chromium/Electron behaviour.
   node scripts/package-linux.cjs --require-electron --require-linux-helpers --arch x64 \
-    --output "${srcdir}/build/${pkgname}"
+    --force --output "${srcdir}/build/${pkgname}"
 }
 
 check() {
@@ -83,6 +85,7 @@ check() {
 }
 
 package() {
+  cd "${srcdir}/${pkgname}-${pkgver}" 2>/dev/null || cd "${srcdir}/CRAFTCODE-LINK"
   local src="${srcdir}/build/${pkgname}"
   install -dm755 "${pkgdir}/usr/lib/${pkgname}"
   cp -a "${src}/." "${pkgdir}/usr/lib/${pkgname}/"
@@ -98,6 +101,7 @@ package() {
   fi
 
   # The launcher resolves symlinks and checks ../lib/craftcode-link/electron/electron.
+  install -dm755 "${pkgdir}/usr/bin"
   ln -s "/usr/lib/${pkgname}/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
 
   install -Dm644 "packaging/linux/${pkgname}.desktop" \

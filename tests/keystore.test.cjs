@@ -55,7 +55,9 @@ test('linux rejects basic_text and falls back to a 0600 local key', () => {
   assert.equal(backend.calls.encrypt, 0);
   assert.equal(backend.calls.decrypt, 0);
   const stat = fs.statSync(path.join(folder, KEY_FILE));
-  assert.equal(stat.mode & 0o777, 0o600);
+  // Windows exposes synthesized read/write mode bits; POSIX 0600 is enforced
+  // and asserted on Linux/macOS where chmod is meaningful.
+  if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o600);
   assert.match(fs.readFileSync(path.join(folder, KEY_FILE), 'utf8').trim(), /^[0-9a-f]{64}$/);
 });
 
@@ -77,11 +79,20 @@ test('tampered local ciphertext is rejected', () => {
   assert.throws(() => store.decryptString(blob));
 });
 
-test('key file symlink is refused', () => {
+test('key file symlink is refused', (t) => {
   const folder = dir();
   const target = path.join(folder, 'elsewhere.key');
   fs.writeFileSync(target, '0'.repeat(64) + '\n');
-  fs.symlinkSync(target, path.join(folder, KEY_FILE));
+  try {
+    fs.symlinkSync(target, path.join(folder, KEY_FILE));
+  } catch (error) {
+    // Unprivileged Windows requires Developer Mode or elevation for symlinks.
+    if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+      t.skip('Windows symlink privilege unavailable in this session');
+      return;
+    }
+    throw error;
+  }
   const store = createKeystore({ backend: fakeBackend({ available: false }), directory: folder, platform: 'linux' });
   assert.equal(store.isEncryptionAvailable(), false);
   assert.throws(() => store.encryptString('x'));
