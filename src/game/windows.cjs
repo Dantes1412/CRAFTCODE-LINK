@@ -8,6 +8,8 @@ const {tr} = require('../native-language.cjs');
 
 const setupErrors = new Map([
   ['busy', 'Игровая сеть уже используется другим экземпляром LINK. Завершите ту сессию и повторите попытку.'],
+  ['permission', 'Linux не разрешила создать игровой TUN-интерфейс. Нужны права CAP_NET_ADMIN: запустите LINK от root или выдайте их хелперу bin/linux/link-game.'],
+  ['tun', 'Linux не создала игровой TUN-интерфейс. Проверьте поддержку TUN в ядре и повторите попытку.'],
   ['stale', 'Windows сохранила адаптер LINK от предыдущей сессии. Восстановите подключение, чтобы снова играть.'],
   ['name-conflict', 'Имя или идентификатор адаптера заняты другим устройством. LINK сохранил настройки этого устройства.'],
   ['repair-failed', 'Windows не освободила адаптер LINK. Перезагрузите ПК и повторите подключение.'],
@@ -21,6 +23,7 @@ const setupErrors = new Map([
   ['address', 'Windows не назначила адрес игровому адаптеру. Скопируйте диагностику LAN.'],
   ['access-denied', 'Windows запретила запуск сетевого помощника LINK. Проверьте разрешения на этом ПК.'],
   ['launcher', 'Не удалось запустить сетевой помощник LINK. Проверьте распаковку приложения и журнал защиты Windows.'],
+  ['helper-missing', 'Не найден хелпер игровой LAN для Linux. Соберите bin/linux/link-game (scripts/build-linux-helpers.cjs) или переустановите пакет.'],
   ['approval-timeout', 'Сетевой помощник не ответил. Повторите включение и подтвердите запрос Windows.'],
   ['setup-timeout', 'Windows не завершила настройку адаптера вовремя. Повторите попытку или скопируйте диагностику LAN.'],
   ['cancelled', 'Включение отменено в Windows. Чат остаётся доступен.'],
@@ -133,6 +136,7 @@ function supervise({packet, closed, abort}, startHelper) {
 }
 
 async function launch(options) {
+  if (process.platform === 'linux') return require('./linux.cjs').launch(options, supervise);
   if (process.platform !== 'win32') throw Error(tr('Игровой адаптер доступен в Windows.'));
   const exe = path.resolve(__dirname, '../../bin/link-game.exe');
   if (!fs.existsSync(exe)) throw Object.assign(Error(tr('Не найден компонент игровой сети.')),{code:'helper-missing'});

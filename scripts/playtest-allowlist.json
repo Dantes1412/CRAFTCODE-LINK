@@ -6,7 +6,7 @@
     "libudx-NOTICE.txt", "libuv-LICENSE.txt", "node-api-headers-LICENSE.txt", "usbip-win2-LICENSE.txt", "Play-controllers-NOTICE.txt"
   ],
   "src": [
-    "chat-links.cjs", "entry.cjs", "game-capture.cjs", "github-releases.cjs", "graphics.cjs",
+    "ai-diagnostics.cjs", "chat-links.cjs", "entry.cjs", "game-capture.cjs", "github-releases.cjs", "graphics.cjs",
     "install-integrity.cjs", "keystore.cjs", "main-window.cjs", "main.cjs", "native-language.cjs", "notice-center.cjs",
     "offline-release-key.json", "offline-update.cjs", "preload.cjs", "profile-paths.cjs",
     "profile-relocations.cjs", "project-links.json", "protected-audio.cjs", "relay-endpoints.json",
@@ -41,7 +41,7 @@
     "account-card.mjs", "account-profile.cjs", "registration-check.cjs"
   ],
   "src/game": [
-    "discovery.cjs", "files.cjs", "generals-options.cjs", "launcher.cjs", "network.cjs", "path-check.cjs",
+    "discovery.cjs", "files.cjs", "generals-options.cjs", "launcher.cjs", "linux.cjs", "network.cjs", "path-check.cjs",
     "ports.cjs", "room.cjs", "stk-discovery.cjs", "subnet.cjs", "unreal-launch.cjs", "windows.cjs"
   ],
   "src/groups": [
@@ -51,6 +51,9 @@
   "src/library": [
     "commands.cjs", "import.cjs", "install.cjs", "ipc.cjs", "lifecycle.cjs", "manifest.cjs", "network.cjs",
     "recovery.cjs", "service.cjs", "storage-ops.cjs", "trailer.cjs"
+  ],
+  "src/linux": [
+    "audio.cjs", "input.cjs"
   ],
   "src/media": [
     "peer-turn.cjs"
@@ -63,7 +66,7 @@
     "protocol.cjs", "serve.cjs", "server.cjs"
   ],
   "src/renderer": [
-    "account-address.mjs", "account-entry.mjs", "app.mjs", "attachment-draft.mjs",
+    "account-address.mjs", "account-entry.mjs", "ai-diagnostics.mjs", "app.mjs", "attachment-draft.mjs",
     "audio-output-controls.mjs", "audio-stats.mjs", "audio.mjs", "avatar-crop.mjs", "call-access.mjs",
     "camera-call-layout.mjs", "camera-call.css", "camera-capture.mjs", "capture.mjs", "chat-address.mjs",
     "chat-attachments.mjs", "chat-composer.mjs", "chat-context.mjs", "chat-emoji.mjs", "chat-glyphs.mjs",

@@ -120,7 +120,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     delegation()?.waiting?delegation().peer:reserved()?.direct?reserved().peer:state.session?.hostId;
   const host=()=>role()==='host';
   const canStopAll=()=>host()||!!delegation()?.host;
-  const enabled=()=>!!api.play&&state.environment?.platform==='win32'&&state.session?.direct&&!state.session.groupVoice&&!state.controlLost;
+  const enabled=()=>!!api.play&&['win32','linux'].includes(state.environment?.platform)&&state.session?.direct&&!state.session.groupVoice&&!state.controlLost;
   const players=()=>snapshot.peers.filter(s=>s.gameRole!=='viewer'&&state.peers.some(p=>p.id===s.peer));
   const person=id=>snapshot.pairs?.find(p=>p.peer===id)?.name||state.peers.find(p=>p.id===id)?.name||t('Участник','Participant');
   const active=()=>players().filter(s=>s.grant);

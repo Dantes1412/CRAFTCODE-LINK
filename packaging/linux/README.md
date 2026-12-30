@@ -1,105 +1,136 @@
-# Упаковка CRAFTCODE LINK для Linux (MVP-1)
+# Упаковка CRAFTCODE LINK для Linux (Arch/Omarchy, x86-64-v2)
 
-Цель: запуск без `sudo` на Arch Linux / Omarchy 4.6.3 (Hyprland/Wayland), x86-64-v2
-(AMD FX-8370, **без AVX2**). Никаких сборок с `-march=native`, `-march=x86-64-v3`,
-никаких Windows-инструментов и нативных `.exe`/`.dll`.
+Цель: запуск на Arch Linux / Omarchy 4.6.3 (Hyprland/Wayland), AMD FX-8370
+(**x86-64-v2, без AVX2**). Сборка не использует `-march=native`/`-march=x86-64-v3`,
+не компилирует C++ и не копирует Windows-хелперы `.exe`/`.dll`.
 
-## Состав Linux-пейлоада
+## Состав Linux-пакета
 
-`scripts/package-linux.cjs` (CommonJS, только Node API) собирает:
+`scripts/package-linux.cjs` (Node, только stdlib) собирает:
 
-- `electron/` — копия `node_modules/electron/dist` (официальный Electron **45.2.3**, Linux x64, из `devDependencies`, зафиксирован в `package-lock.json`);
-- `resources/app/src/` — исходники приложения (побайтовая сверка с `src/` как в `package-win.cjs`);
-- `resources/app/package.json` (без `devDependencies`/`scripts`, `main: src/entry.cjs`) и `package-lock.json` для прослеживаемости;
-- `resources/app/node_modules/` — **только** 62 production-пакета из `package-lock.json` (5 прямых: `@hyperswarm/secret-stream`, `hyperdht`, `selfsigned`, `ws`, `yauzl`, плюс транзитивные). Среди транзитивных есть нативные N-API аддоны `sodium-native@5.2.0` и `udx-native@1.22.1`: скрипт копирует из их `prebuilds/` только `linux-x64` (готовые бинарники апстрима, без компиляции), отбрасывая `.exe`/`.dll`/`.pdb`/`.lib` и чужие платформы;
-- `resources/app/tests/` — набор тестовых файлов, как в Windows-пакете (для `--craftlink-test-media`);
-- `craftcode-link` — bash-launcher (резолв симлинков, `--craftlink-profile=default`, `--ozone-platform-hint=auto`, `--no-sandbox` только если `chrome-sandbox` не root-owned setuid);
-- `craftcode-link.desktop`, `craftcode-link.png` (512×512 из `src/renderer/assets/craftlink.png`), `THIRD-PARTY-NPM.txt`, `BUILD-INFO.json`, выбранные документы.
+- `electron/` — официальный Electron **45.2.3** linux-x64 из
+  `node_modules/electron/dist` (или `--electron-dist`), не из пакета дистрибутива;
+- `resources/app/src/` — приложение (включая `src/linux/`, `src/game/linux.cjs`);
+- `resources/app/node_modules/` — только production-зависимости по `package-lock.json`
+  (5 прямых, 62 всего; prebuilds только `linux-x64`);
+- `resources/app/bin/linux/` — Go-хелперы (baseline x86-64, статически, без AVX2):
+  - `link-audio` — PipeWire/PulseAudio monitor (loopback) через `parec`;
+  - `link-game` — TUN-адаптер игровой LAN (`/dev/net/tun`, `CAP_NET_ADMIN`);
+  - `link-route-watch` — подписка на netlink-маршруты (hints);
+  - `link-input` — uinput-устройства клавиатуры/мыши/геймпада для Remote Play;
+- bash-launcher `craftcode-link` (`--craftlink-profile=default`,
+  `--ozone-platform-hint=auto`; sandbox включается, если `chrome-sandbox` не
+  root-setuid; `--no-sandbox` только явным аргументом пользователя);
+- `craftcode-link.desktop` (`StartupWMClass=craftcode-link`), иконка,
+  `THIRD-PARTY-NPM.txt`, `BUILD-INFO.json` (хеши Electron и Linux-хелперов).
 
-Windows-хелперы (`bin/`, `build-play.cjs`, `build-wgc.cjs`, `build-audio.cjs`,
-`build-game.cjs`, `build-peer-turn.cjs`, `build-route-watch.cjs`, Wintun) в Linux-пакет **не входят**.
+Windows-хелперы (`bin/*.exe`, WGC, Wintun) в Linux-пакет **не входят**.
 
-## 1. Прямая сборка каталога (без sudo)
+## 1. Сборка standalone и Go-хелперов
 
 ```bash
 cd /path/to/CRAFTCODE-LINK
-mise use -g node@26          # или системный Node >= 22.12
-npm ci                       # ставит production-зависимости и electron@45.2.3
+mise use -g node@26        # или системный Node >= 22.12
+npm ci                     # production-дерево + electron@45.2.3
+go version                 # нужен Go (пакет go / mise); только для хелперов
+node scripts/build-linux-helpers.cjs
 node scripts/check.cjs
-node scripts/package-linux.cjs
+node scripts/package-linux.cjs --require-electron --require-linux-helpers
 # -> dist/linux/craftcode-link/craftcode-link
 ./dist/linux/craftcode-link/craftcode-link --ozone-platform=wayland
 ```
 
-Полезные флаги: `--output <dir>`, `--force`, `--electron-dist <dir>`,
-`--require-electron`, `--appdir <dir>` (раскладка AppDir), `--help`.
+Флаги `package-linux.cjs`: `--output <dir>`, `--force`,
+`--electron-dist <dir>`, `--require-electron`, `--appdir <dir>`,
+`--require-linux-helpers`, `--help`.
 
-## 2. Пакет Arch (PKGBUILD)
+Если GitHub/Electron недоступен, можно скачать
+`electron-v45.2.3-linux-x64.zip` вручную (через зеркало), проверить SHA-256
+`a87fe741f6d121285117e574da6c9a2e65210d410123bbc04713b099add0263b`,
+распаковать и передать каталог через `--electron-dist` или
+`CRAFTLINK_ELECTRON_DIST` для PKGBUILD.
 
-PKGBUILD рассчитан на **локальный архив исходников**, лежащий рядом с ним:
+## 2. PKGBUILD (Arch/Omarchy)
 
 ```bash
 cd /path/to/CRAFTCODE-LINK
-tar --exclude='./node_modules' --exclude='./.git' --exclude='./dist' \
+tar --exclude='./node_modules' --exclude='./.git' --exclude='./dist' --exclude='./bin' \
     --transform='s,^\.,craftcode-link-0.9.2,' \
     -czf /tmp/craftcode-link-0.9.2.tar.gz .
 cp /tmp/craftcode-link-0.9.2.tar.gz packaging/linux/
 cd packaging/linux
-makepkg -s                   # качает npm-зависимости и Electron 45.2.3 при сборке
-sudo pacman -U craftcode-link-0.9.2-1-x86_64.pkg.tar.zst   # установка требует sudo
+# при необходимости: CRAFTLINK_ELECTRON_DIST=/path/to/electron-v45.2.3-linux-x64
+CRAFTLINK_ELECTRON_DIST="${CRAFTLINK_ELECTRON_DIST:-}" makepkg -f
+# установка (нужен sudo только для pacman -U):
+sudo pacman -U craftcode-link-0.9.2-2-x86_64.pkg.tar.zst
 ```
 
-Установка: `/usr/lib/craftcode-link`, launcher `/usr/bin/craftcode-link`
-(симлинк), `.desktop` и иконка в `/usr/share`. `makepkg` и запуск не требуют
-`sudo`; только `pacman -U` требует прав root. Для публикации замените
-`sha256sums=('SKIP')` на реальную контрольную сумму архива.
+`makepkg` собирает Go-хелперы (`makedepends=('go')`), запускает `scripts/check.cjs`
+и `npm test` в `check()`, упаковывает `/usr/lib/craftcode-link`,
+симлинк `/usr/bin/craftcode-link`, `.desktop` и иконку. `chrome-sandbox`
+устанавливается `4755`. Если `CRAFTLINK_ELECTRON_DIST` пуст, `build()`
+выполняет обычный `npm ci` (Electron скачивается postinstall). `sha256sums`
+для локальной сборки — `SKIP`; для публикации архива укажите реальный SHA-256.
 
-**Почему Electron из npm, а не пакет `electron` из Arch:** версия жёстко зафиксирована
-в `package.json`/`package-lock.json` (45.2.3) и её бинарник сверяется по SHA-256;
-версия в дистрибутиве может уйти вперёд и изменить поведение Chromium. Минус —
-больший размер пакета и ручное обновление Electron при релизе.
-
-## 3. AppImage вручную (AppDir → appimagetool)
+## 3. AppImage (AppDir → appimagetool)
 
 ```bash
 cd /path/to/CRAFTCODE-LINK
-npm ci
-node scripts/package-linux.cjs --require-electron --appdir dist/linux/AppDir
-```
-
-Скрипт создаст:
-```
-dist/linux/AppDir/
-  AppRun -> usr/bin/craftcode-link
-  craftcode-link.desktop      # Exec=AppRun %U
-  craftcode-link.png, .DirIcon -> craftcode-link.png
-  usr/bin/craftcode-link
-  usr/lib/craftcode-link/{electron,resources/app,...}
-  usr/share/applications/craftcode-link.desktop
-  usr/share/icons/hicolor/512x512/apps/craftcode-link.png
-```
-
-Далее нужен `appimagetool` (не входит в репозиторий, скачивается отдельно):
-
-```bash
-ARCH=x86_64 appimagetool --comp zstd \
+node scripts/build-linux-helpers.cjs
+node scripts/package-linux.cjs --require-electron --require-linux-helpers \
+  --appdir dist/linux/AppDir
+# appimagetool можно взять из https://github.com/AppImage/appimagetool/releases
+# и запустить распакованным (--appimage-extract -> squashfs-root/AppRun).
+ARCH=x86_64 /path/to/appimagetool --comp zstd \
   dist/linux/AppDir dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
 chmod +x dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage
 ./dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage --ozone-platform=wayland
 ```
 
-Запуск AppImage на Arch требует FUSE2 (либо `--appimage-extract-and-run`); точный
-набор пакетов и поведение `appimagetool` на .250 **проверяется на .250**.
-Внутри squashfs AppImage `chrome-sandbox` не может быть root-owned setuid, поэтому
-launcher добавит `--no-sandbox`. Для подписи/проверки целостности AppImage нужно
-отдельно решить вопрос доверия (сейчас `signedByCRAFTCODE: false`).
+AppImage не сохраняет setuid у `chrome-sandbox`; launcher определяет это и
+использует `--no-sandbox` (или запускайте с `--appimage-extract-and-run`, если
+нет FUSE2). Для Arch предпочтителен PKGBUILD. AppImage не подписан
+(`signedByCRAFTCODE:false`).
 
-## Чего пока нет / что проверить
+## 4. Права и безопасность
 
-- Автоматической сборки AppImage и PKGBUILD в CI нет; `appimagetool` не поставляется.
-- Сборка Electron для Linux x64 на .250 ещё не прогонялась: совместимость
-  готовых `prebuilds/linux-x64` (.node) с ABI Electron 45 **проверяется на .250**.
-- `app.isPackaged`, `StartupWMClass`, работа `--no-sandbox` с порталом и
-  `xdg-desktop-portal-hyprland` в упакованной сборке — **проверяется на .250**.
-- Автообновление в Linux не работает (код `src/update-service.cjs` рассчитан на
-  Windows x64): обновление пока ручное через PKGBUILD/AppImage.
+- **Звук системы (PipeWire monitor):** нужен `parec` (Arch: пакет `libpulse`,
+  обычно уже установлен с PipeWire/PulseAudio). Захват идёт с
+  `@DEFAULT_MONITOR@` (весь системный вывод, кроме микрофона); отдельных
+  привилегий не требует. Микрофон — через обычный WebRTC/`getUserMedia`.
+- **uinput (Remote Play):** `/dev/uinput` должен быть доступен пользователю
+  (udev `uaccess` на активном seat или группа `input` + правило
+  `/etc/udev/rules.d/70-craftlink-uinput.rules`:
+  `KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input"` и
+  `usermod -aG input $USER`). Хелпер работает от пользователя и создаёт
+  временные виртуальные устройства; при закрытии/ошибке они уничтожаются.
+  Root не требуется. `ydotoold` для работы LINK не нужен.
+- **Игровая LAN (TUN):** `/dev/net/tun` создаётся модулем ядра `tun` (обычно
+  уже загружен). Хелпер `link-game` требует `CAP_NET_ADMIN`. Варианты:
+  1. `sudo setcap cap_net_admin+ep /usr/lib/craftcode-link/resources/app/bin/linux/link-game`
+     (после обновления пакета повторять; пакет ставит файл заново);
+  2. запуск из-под polkit/root-сервиса (не требуется для базового LINK);
+  3. `sudo pacman -S libcap` для `setcap`.
+  Хелпер создаёт только непостоянный TUN-интерфейс `craftlink0` с адресом
+  из частного диапазона комнаты и маской /24, не меняет default route, DNS и
+  firewall; при закрытии интерфейс исчезает. Без `CAP_NET_ADMIN` кнопка
+  «Игровая LAN» вернёт понятную ошибку, остальные функции работают.
+- **Оверлей Shift+Ё:** на Wayland произвольное always-on-top окно поверх чужой
+  игры без согласия композитора невозможно. В Linux-сборке оверлей отключён;
+  управление Remote Play доступно из основной панели LINK, а на X11/`gamescope`
+  оверлей можно добавить отдельным fallback в будущем. Подробнее —
+  `docs/LINUX_RU.md`.
+- **Обновления:** автообновление Windows-установщика на Linux не работает;
+  обновляйте пакет через `makepkg`/`pacman` или AppImage вручную.
+
+## 5. Проверка
+
+```bash
+node --test tests/linux-*.test.cjs tests/protected-audio.test.cjs
+./dist/linux/craftcode-link/craftcode-link --craftlink-profile=pkgtest \
+  --ozone-platform=wayland --remote-debugging-port=9228
+cat dist/linux/craftcode-link/BUILD-INFO.json
+```
+
+Результаты реальных сборок и запусков на .250 фиксируются в
+`docs/LINUX_PORT_PROGRESS_RU.md` и `docs/LINUX_ACCEPTANCE_RU.md`.

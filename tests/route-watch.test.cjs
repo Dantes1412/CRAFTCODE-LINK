@@ -23,8 +23,22 @@ test('read-only watcher accepts only its framed ready marker and coalesces anony
   child.text('C\n');assert.equal(calls,2);child.emit('exit',0);assert.equal(routes.active,null);
 });
 
+test('linux watcher accepts its framed ready marker and coalesces anonymous hints',()=>{
+  const child=fixture();let calls=0;
+  const routes=new RouteWatch({platform:'linux',launch:()=>child});
+  assert.equal(routes.start(()=>{calls++;}),true);
+  child.text('CCRO');child.text('UTE1\n');assert.equal(calls,0);
+  child.text('C');assert.equal(calls,0);child.text('\nC\n');assert.equal(calls,1);
+  child.text('C\n');assert.equal(calls,2);
+  routes.stop();assert.equal(child.ended,1);assert.equal(child.kills,0);
+  child.text('C\n');assert.equal(calls,2);child.emit('exit',0);assert.equal(routes.active,null);
+  const bad=fixture();const second=new RouteWatch({platform:'linux',launch:()=>bad});
+  second.start(()=>assert.fail('invalid linux output'));bad.text('CCROUTE1\n'+('x'.repeat(260)));
+  assert.equal(second.active,null);assert.equal(bad.ended,1);assert.equal(bad.kills,1);bad.emit('exit',1);
+});
+
 test('unsupported platforms, missing executable or malformed output fail softly',()=>{
-  const unavailable=new RouteWatch({platform:'linux',launch:()=>assert.fail('non-Windows spawn')});
+  const unavailable=new RouteWatch({platform:'darwin',launch:()=>assert.fail('non-Windows spawn')});
   assert.equal(unavailable.start(()=>{}),false);unavailable.stop();
   const missing=new RouteWatch({platform:'win32',launch:()=>{throw Error('not available');}});
   assert.equal(missing.start(()=>{}),false);missing.stop();

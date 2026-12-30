@@ -749,6 +749,16 @@
             <p class="field-help">При совместной игре каждый участник включает запись у себя. Отметьте один и тот же сбой, чтобы сравнить отчёты.</p>
             <p class="field-help">LINK хранит до 10 записей за последние 7 дней. Размер каждой ограничен 10 МиБ. Экспортированные ZIP остаются до ручной очистки.</p>
           </details>
+          <h4>AI-диагностика</h4>
+          <p class="field-help">Локальный CLI-агент (opencode или omarchy) разберёт последний сохранённый отчёт: причину сбоя и безопасные шаги. Отправляется только отредактированная сводка без путей, имён и адресов; отчёт сохраняется на этом ПК.</p>
+          <div class="diagnostic-actions">
+            <button type="button" class="button button-primary" id="aiDiagnosticRun">AI-диагностика</button>
+            <button type="button" class="button button-secondary" id="aiDiagnosticCopy" disabled>Копировать отчёт</button>
+            <button type="button" class="button button-secondary" id="aiDiagnosticClear" disabled>Очистить</button>
+          </div>
+          <label class="switch-row" for="aiDiagnosticAuto"><span><strong>Автозапуск при сбоях</strong><small>Не чаще одного раза в 10 минут на код причины и до 3 запусков в час. Авто-исправления — только из списка безопасных действий с записью в аудит.</small></span><input id="aiDiagnosticAuto" type="checkbox"></label>
+          <p id="aiDiagnosticStatus" role="status" class="field-help"></p>
+          <pre id="aiDiagnosticOutput" class="diagnostic-ai-output" hidden></pre>
         </section>
         <section id="pref-support" hidden>
           <h3>Обновления и помощь</h3>

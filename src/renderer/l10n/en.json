@@ -2409,5 +2409,11 @@
   "Сбросить поиск": "Reset search",
   "Вставить цитату": "Insert quote",
   "Для цитаты не хватает места. Сократите черновик.": "The quote won’t fit. Shorten your draft.",
-  "Ничего не найдено.": "No matches."
+  "Ничего не найдено.": "No matches.",
+  "AI-диагностика": "AI diagnostics",
+  "Локальный CLI-агент (opencode или omarchy) разберёт последний сохранённый отчёт: причину сбоя и безопасные шаги. Отправляется только отредактированная сводка без путей, имён и адресов; отчёт сохраняется на этом ПК.": "A local CLI agent (opencode or omarchy) reviews the latest saved report: root cause and safe next steps. Only a redacted summary without paths, names or addresses is sent; the report is stored on this PC.",
+  "Копировать отчёт": "Copy report",
+  "Очистить": "Clear",
+  "Автозапуск при сбоях": "Run automatically on failures",
+  "Не чаще одного раза в 10 минут на код причины и до 3 запусков в час. Авто-исправления — только из списка безопасных действий с записью в аудит.": "At most once per 10 minutes per reason code and up to 3 runs per hour. Auto-fixes are limited to the safe allowlist and written to the audit log."
 }

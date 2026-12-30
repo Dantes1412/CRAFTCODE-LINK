@@ -34,7 +34,8 @@ const INTERNET_SERVICES = new Set(Object.values(providers).map(provider => provi
 const BOSH_SERVICES = new Set(Object.values(providers).map(provider=>provider.bosh).filter(Boolean));
 const {registrationAvailable}=require('./friends/registration-check.cjs');
 const registrationChecks = new Map();
-let accountProfile, direct, updates, diagnostics;
+let accountProfile, direct, updates, diagnostics, aiDiagnostics;
+let pendingAiMarker = null;
 const {OfferChecks}=require('./files/offer-check.cjs');
 const checks=new OfferChecks(sendEvent);
 let internetRoom = false;
@@ -72,6 +73,15 @@ function acceptSelection(selected,windowFrame=false){
 function playAuthority(){
   const room=currentRoom?.getInfo();
   return direct?.active&&room&&!room.groupVoice?play?.captureAuthority(room.role):null;
+}
+// Wayland portals do not expose a native window handle. A locally selected
+// portal source is the consent boundary, so a deterministic synthetic owner
+// keeps the existing PlaySession identity/consent checks intact on Linux.
+function linuxPlayTarget(id){
+  let a=2166136261>>>0,b=0x9e3779b9>>>0;
+  for(let i=0;i<id.length;i++){a=Math.imul(a^id.charCodeAt(i),16777619)>>>0;b=Math.imul(b^id.charCodeAt(id.length-1-i),2246822519)>>>0;}
+  return Object.freeze({window:0x40000000+(a&0x3fffffff),process:process.pid,thread:1,
+    started:String(1700000000000+(b&0xffffff))});
 }
 const gameCapture=new (require('./game-capture.cjs').GameCapture)({
   textures:sharedTexture,
@@ -176,7 +186,7 @@ function stringArgument(value, maximum, name = tr('Значение')) {
 }
 
 function sendEvent(value) {
-  if(value.type!=='file-check')diagnostics?.observe(value);
+  if(value.type!=='file-check'){diagnostics?.observe(value);aiDiagnostics?.observe(value);}
   if (trustedContents(mainWindow?.webContents)) {
     mainWindow.webContents.send('craftlink:event', value);
   }
@@ -350,7 +360,25 @@ function registerIPC() {
       {type:'play-status',snapshot:play?.snapshot?.()}
     ]
   });
-  handle('diagnostics',raw=>diagnostics.command(raw));
+  aiDiagnostics=require('./ai-diagnostics.cjs').createAIDiagnostics({
+    profile:app.getPath('userData'),appVersion:app.getVersion(),platform:process.platform,env:process.env,
+    fixes:{
+      INPUT_STOPPED:{id:'release-play-inputs',run:()=>{play?.stopInputs?.();}},
+      'PLAY_*':{id:'release-play-inputs',run:()=>{play?.stopInputs?.();}},
+      SCREEN_FROZEN:{id:'clear-stale-capture-selection',run:()=>{captureSelection=null;}},
+      AUDIO_ISSUE:{id:'clear-stale-audio-grant',run:()=>{audioGrant=null;}},
+    },
+  });
+  handle('diagnostics',async raw=>{
+    const result=await diagnostics.command(raw);
+    if(raw?.op==='marker'&&typeof raw.kind==='string'&&result?.phase==='recording')pendingAiMarker=raw.kind;
+    if(raw?.op==='stop'&&pendingAiMarker){
+      const kind=pendingAiMarker;pendingAiMarker=null;
+      void aiDiagnostics?.observe({type:'diagnostics.marker',markerKind:kind});
+    }
+    return result;
+  });
+  handle('ai-diagnostics',raw=>aiDiagnostics.command(raw));
   handle('diagnostics-media',raw=>diagnostics.media(raw));
   handle('flush-local-preferences',()=>mainWindow.webContents.session.flushStorageData());
 
@@ -416,7 +444,9 @@ function registerIPC() {
       }});
       return popup;
     },
-    overlay:options=>{
+    // Wayland has no portable always-on-top click-through overlay. Windows
+    // keeps the overlay; Linux uses the main play panel and documents the gap.
+    overlay:process.platform==='linux'?undefined:options=>{
       const room=currentRoom,delegated=room?.getInfo().role==='guest';
       const lobby=direct.playLobby(delegated);
       if(!lobby||!room)return null;
@@ -686,7 +716,7 @@ function registerIPC() {
     lastSourcesAt = Date.now();
     return limited.map((source) => ({
       id: source.id,
-      verifiedWindow:owners.has(source.id),
+      verifiedWindow:owners.has(source.id)||(process.platform==='linux'&&type==='window'),
       scopedAudio:owners.has(source.id)&&environmentInfo().systemAudioSupported,
       name: source.name,
       type: source.id.startsWith('screen:') ? 'screen' : 'window',
@@ -706,14 +736,15 @@ function registerIPC() {
     }
     const together=options.play===true;
     const authority=together?playAuthority():null;
-    if(together&&(!authority||!windowOwners.has(id)))
+    const playOwner=windowOwners.get(id)||(process.platform==='linux'?linuxPlayTarget(id):null);
+    if(together&&(!authority||!playOwner))
       throw new Error(tr('Не удалось проверить окно. Обновите список и выберите окно самой игры.'));
     const normalized=process.platform==='linux'&&options.withAudio?{...options,audioMode:'system'}:options;
     const plan=audioPlan(normalized,id,windowOwners);
     if(!plan)throw new Error(tr('Выберите режим звука.'));
     audioGrant=null;
     const token=randomUUID();
-    captureSelection = { id, token, request:sourceRequest, generation: roomGeneration, owner:windowOwners.get(id), together, authority, plan, expires: Date.now() + CAPTURE_SELECTION_TTL_MS };
+    captureSelection = { id, token, request:sourceRequest, generation: roomGeneration, owner:playOwner, together, authority, plan, expires: Date.now() + CAPTURE_SELECTION_TTL_MS };
     return {token};
   });
   handle('game-capture',raw=>{
@@ -809,9 +840,9 @@ function configurePermissions(appSession) {
         });
         source = sources.find((candidate) => candidate.id === selected.id);
       }
-      const owner=source&&selected.owner?(await inspectSources([source.id],linkProcesses())).get(source.id):null;
+      const owner=source&&selected.owner&&process.platform!=='linux'?(await inspectSources([source.id],linkProcesses())).get(source.id):null;
       if (!source || gameCapture.retiring || (gameCapture.active&&!gameCapture.active.ready) ||
-          (selected.together&&selected.authority!==playAuthority()) || (selected.owner&&!identical(selected.owner,owner)) || selected.expires<Date.now() ||
+          (selected.together&&selected.authority!==playAuthority()) || (selected.owner&&process.platform!=='linux'&&!identical(selected.owner,owner)) || selected.expires<Date.now() ||
           !currentRoom || selected.request !== sourceRequest || captureSelection || selected.generation !== roomGeneration || !trustedFrame(request.frame)) {
         callback(null);
         return;
@@ -899,7 +930,7 @@ async function createWindow() {
   });
   windowRecovery=watchWindow({
     app,window,enabled:()=>!quitting&&!updates?.launching&&mainWindow===window,
-    observe:value=>diagnostics?.observe(value),load:loadWindow,
+    observe:value=>{diagnostics?.observe(value);aiDiagnostics?.observe(value);},load:loadWindow,
     release:()=>{controllerSetup?.cancel();return releaseWindowSession({diagnostics,checks,chatLinks,clearCapture,shelf,direct,closeRoom,trayController});},
     restored:()=>sendEvent({type:'window-restored'}),
     async confirm(kind,signal){

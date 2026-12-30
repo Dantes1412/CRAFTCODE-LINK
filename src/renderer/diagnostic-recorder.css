@@ -38,6 +38,8 @@
 .diagnostic-explanation {border-top:1px solid var(--border-soft);margin-top:18px;padding:14px 0}
 .diagnostic-explanation summary {cursor:pointer;font-size:14px;font-weight:600}
 .diagnostic-explanation .field-help {margin:10px 0 0}
+.diagnostic-ai-output {margin:12px 0 0;padding:12px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border-soft);border-radius:10px;background:var(--surface-2);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+#pref-diagnostics .switch-row {margin:12px 0 4px}
 @container (max-width:415px) {
   #diagnosticActivity>div:not([hidden]) {grid-template-columns:minmax(0,1fr)}
   #pref-diagnostics .diagnostic-card {padding:14px}

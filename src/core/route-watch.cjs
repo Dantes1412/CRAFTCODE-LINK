@@ -4,22 +4,25 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 
 const signature=Buffer.from('CCROUTE1');
-const helper=path.join(__dirname,'..','..','bin','link-route-watch.exe');
-const launchHelper=()=>spawn(helper,[],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
+const winHelper=path.join(__dirname,'..','..','bin','link-route-watch.exe');
+const linuxHelper=()=>process.env.CRAFTLINK_LINK_ROUTE_HELPER
+  ?path.resolve(process.env.CRAFTLINK_LINK_ROUTE_HELPER)
+  :path.join(__dirname,'..','..','bin','linux','link-route-watch');
+const launchHelper=platform=>spawn(platform==='linux'?linuxHelper():winHelper,[],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
 
-// A room-scoped subscriber to read-only Windows route notifications. The
+// A room-scoped subscriber to read-only Windows/Linux route notifications. The
 // child can emit only a versioned ready marker and an anonymous change hint;
 // its optional failure never disables normal interface polling.
 class RouteWatch {
-  constructor({platform=process.platform,launch=launchHelper,handshakeMs=5000,stopMs=1000}={}){
-    Object.assign(this,{platform,launch,handshakeMs,stopMs});
+  constructor({platform=process.platform,launch=null,handshakeMs=5000,stopMs=1000}={}){
+    Object.assign(this,{platform,launch:launch||(()=>launchHelper(platform)),handshakeMs,stopMs});
     this.active=null;this.retiring=null;
   }
   start(onHint){
     this.stop();
     // A replacement room never accumulates previous children awaiting EOF.
     if(this.retiring)this.force(this.retiring);
-    if(this.platform!=='win32'||typeof onHint!=='function')return false;
+    if((this.platform!=='win32'&&this.platform!=='linux')||typeof onHint!=='function')return false;
     let child;
     try {child=this.launch();} catch {return false;}
     if(!child?.stdin||!child.stdout){try{child?.kill();}catch{}return false;}

@@ -49,6 +49,9 @@ Options:
                         (containing the 'electron' binary) instead of node_modules/electron/dist.
   --require-electron    Fail if the Electron runtime is missing (default: warn and
                         produce a payload without the runtime).
+  --require-linux-helpers
+                        Fail if any bin/linux helper (link-game, link-route-watch,
+                        link-audio, link-input) is missing.
   --force               Replace an existing output/appdir directory.
   -h, --help            Show this help.
 
@@ -70,11 +73,12 @@ Runtime notes (Linux):
 `;
 
 function parseArgs(argv) {
-  const options = { output: undefined, appdir: undefined, arch: 'x64', electronDist: undefined, requireElectron: false, force: false };
+  const options = { output: undefined, appdir: undefined, arch: 'x64', electronDist: undefined, requireElectron: false, requireLinuxHelpers: false, force: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') return { help: true };
     if (arg === '--require-electron') { options.requireElectron = true; continue; }
+    if (arg === '--require-linux-helpers') { options.requireLinuxHelpers = true; continue; }
     if (arg === '--force') { options.force = true; continue; }
     const inline = /^--(output|appdir|arch|electron-dist)=(.*)$/.exec(arg);
     const key = inline ? inline[1] : arg.startsWith('--') ? arg.slice(2) : undefined;
@@ -307,6 +311,34 @@ async function main() {
   const noticeCount = await require('./third-party-notices.cjs').writeNotices(appDirectory, payloadRoot);
   process.stdout.write(`Production modules: ${packageCount}; third-party notices: ${noticeCount}\n`);
 
+  // Linux native helpers live inside resources/app/bin/linux so src/game,
+  // src/core and src/linux resolve ../../bin/linux consistently in dev and
+  // packaged layouts. They are optional for payload-only QA, required for a
+  // complete package (--require-linux-helpers).
+  const helperNames = ['link-game', 'link-route-watch', 'link-audio', 'link-input'];
+  const helperSource = path.join(root, 'bin', 'linux');
+  const helperTarget = path.join(appDirectory, 'bin', 'linux');
+  const linuxHelpers = {};
+  const missingHelpers = [];
+  for (const name of helperNames) {
+    const source = path.join(helperSource, name);
+    if (!fs.existsSync(source)) { missingHelpers.push(name); continue; }
+    await fsp.mkdir(helperTarget, { recursive: true });
+    const target = path.join(helperTarget, name);
+    await fsp.copyFile(source, target);
+    await fsp.chmod(target, 0o755);
+    linuxHelpers[name] = await sha256(source);
+  }
+  if (Object.keys(linuxHelpers).length) {
+    process.stdout.write(`Linux helpers bundled: ${Object.keys(linuxHelpers).join(', ')}\n`);
+  }
+  if (missingHelpers.length) {
+    if (options.requireLinuxHelpers) {
+      throw new Error(`Missing Linux helpers in ${helperSource}: ${missingHelpers.join(', ')}. Run node scripts/build-linux-helpers.cjs first.`);
+    }
+    process.stdout.write(`WARNING: Linux helpers not bundled (missing: ${missingHelpers.join(', ')}).\n`);
+  }
+
   const desktopSource = path.join(root, 'packaging', 'linux', 'craftcode-link.desktop');
   const iconSource = path.join(root, 'src', 'renderer', 'assets', 'craftlink.png');
   const desktop = await fsp.readFile(desktopSource, 'utf8');
@@ -372,6 +404,7 @@ async function main() {
     electron: electronVersion,
     electronBinarySHA256: electronBinaryHash,
     productionNpmPackages: packageCount,
+    linuxHelpers,
     profile: '~/.config/CRAFTCODE LINK/profiles/default (launcher passes --craftlink-profile=default)',
     updateChecks: 'Windows-only installer checks are not supported on Linux; update manually.',
     notes: 'Wayland/Hyprland via --ozone-platform-hint=auto and XDG portals; --no-sandbox when chrome-sandbox is not setuid root. See docs/LINUX_RU.md.',

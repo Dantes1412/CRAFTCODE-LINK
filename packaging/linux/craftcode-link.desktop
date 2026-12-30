@@ -11,5 +11,7 @@ Terminal=false
 Categories=Network;Chat;AudioVideo;
 Keywords=craftcode;link;voice;calls;screenshare;p2p;hyperdht;xmpp;
 StartupNotify=true
+StartupWMClass=craftcode-link
 # Wayland/Hyprland: XDG portal (xdg-desktop-portal-hyprland) is used for capture.
-# StartupWMClass and autostart are left out until verified on .250.
+# Optional autostart: copy this file to ~/.config/autostart/craftcode-link.desktop
+# (or run: cp /usr/share/applications/craftcode-link.desktop ~/.config/autostart/).

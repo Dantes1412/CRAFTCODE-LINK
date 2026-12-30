@@ -32,7 +32,7 @@ function releaseAfterCrash(launch,target,request){
   }).catch(()=>false);
 }
 
-function openDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,...other},launch=spawn){
+function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,...other},launch=spawn){
   return new Promise((resolve,reject)=>{
     if(signal.aborted||!validOwner(target)||!grantable(mode,slot)||(mode==='xbox')!==xbox||xbox&&typeof trackClose!=='function'||Object.keys(other).length||
        typeof windowFrame!=='boolean'||windowFrame&&mode!=='pointer'&&mode!=='both'||typeof text!=='boolean'||
@@ -164,7 +164,15 @@ function openDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,x
     }catch{fail('device');}
   });
 }
+// On Linux the default path uses the uinput helper; injected launch helpers
+// keep the Windows line protocol so the existing cross-platform unit tests
+// validate the same parser on every host.
+function openDevice(args,launch=spawn){
+  if(process.platform==='linux'&&launch===spawn)return require('../linux/input.cjs').openLinuxDevice(args);
+  return openWindowsDevice(args,launch);
+}
 function availableSeats(target,signal,launch=spawn){
+  if(process.platform==='linux'&&launch===spawn)return require('../linux/input.cjs').availableSeatsLinux(target,signal);
   return new Promise(resolve=>{
     if(signal?.aborted||!validOwner(target))return resolve(null);
     const child=launch(adapter,[],opts);

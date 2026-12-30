@@ -17,6 +17,7 @@ import {bindSettingsNavigation} from './settings-navigation.mjs';
 import {roomTabs} from './room-tabs.mjs';
 import {bindStorageControls} from './storage-controls.mjs';
 import {bindDiagnosticRecorder} from './diagnostic-recorder.mjs';
+import {bindAiDiagnostics} from './ai-diagnostics.mjs';
 import {gamePathText} from './game-path.mjs';
 import {diagnosticMediaSample} from './diagnostic-media.mjs';
 import {roomPortraits} from './room-portraits.mjs';
@@ -1541,7 +1542,7 @@ function renderSources() {
     const button = node('button', 'source-card');
     button.type = 'button';
     button.title = source.name;
-    if(state.playPicking&&source.verifiedWindow!==true){
+    if(state.playPicking&&source.verifiedWindow!==true&&state.environment?.platform!=='linux'){
       button.disabled=true;
       button.title=state.assistPicking?desktopHelp.checkFailed:tr('Не удалось проверить окно. Обновите список и выберите окно самой игры.');
     }
@@ -1621,7 +1622,7 @@ async function startCapture(source) {
   if(camera)source={id:$('cameraDevice').value,name:tr('Камера')+' · '+($('cameraDevice').selectedOptions[0]?.textContent||tr('По умолчанию')),type:'camera'};
   const epoch = state.roomEpoch;
   const play=!!state.playPicking,assisting=play&&state.assistPicking,assistChoice=state.assistChoice;
-  if(play&&(source.type!=='window'||source.verifiedWindow!==true))return;
+  if(play&&(source.type!=='window'||source.verifiedWindow!==true)&&state.environment?.platform!=='linux')return;
   const audioMode=play&&captureSoundMode()==='application'?'game':captureSoundMode(),audioRequested=audioMode!=='off';
   const captureEpoch = ++state.captureEpoch;
   state.captureBusy = true; $('refreshSourcesBtn').disabled=true;
@@ -1633,7 +1634,7 @@ async function startCapture(source) {
   let stream, sound, committed=false;
   try {
     const token=camera?null:(await api.selectSource({id:source.id,withAudio:audioRequested,audioMode,play})).token;
-    const fastGame=play&&$('gameSpeed').checked;
+    const fastGame=play&&$('gameSpeed').checked&&state.environment?.platform==='win32';
     const q = camera?quality('720p30','motion'):fastGame?quality(settings.quality.replace(/p30$/,'p60'),'motion'):quality();
     if(fastGame)stream=await captureGame(api,token,q,controller.signal,waiting=>{
       if(state.captureAbort!==controller||state.roomEpoch!==epoch)return;
@@ -1954,7 +1955,7 @@ function setSendLevel(role, value) {
 }
 let storageControls;
 let adapterControls;
-let diagnosticRecorder;
+let diagnosticRecorder,aiDiagnostics;
 function settingsPane(pane) {
   if(pane!=='voice' && micCheck)stopMicCheck();
   for(const button of document.querySelectorAll('.pref-nav button')){
@@ -1972,7 +1973,7 @@ function settingsPane(pane) {
     adapterControls?.refresh();
     if($('settingsDialog').open)$('adapterCheck').focus({preventScroll:true});
   }else adapterControls?.stopTest();
-  if(pane==='diagnostics')diagnosticRecorder?.refresh();
+  if(pane==='diagnostics'){diagnosticRecorder?.refresh();aiDiagnostics?.refresh();}
 }
 let graphicsState,graphicsPending=false,graphicsRequest=0;
 function renderGraphics() {
@@ -2448,6 +2449,7 @@ async function init() {
   storageControls=bindStorageControls($,api);
   adapterControls=bindPlayAdapter($,api,()=>!!(state.session||state.starting));
   diagnosticRecorder=bindDiagnosticRecorder($,api,confirmAction);
+  aiDiagnostics=bindAiDiagnostics($,api,{t:(ru,en)=>language==='en'?en:ru});
   const guide=bindHelpCenter({$,showDialog,closeDialog});
   action('supportUpdates',openUpdates);
   action('supportNetwork',()=>help(true));

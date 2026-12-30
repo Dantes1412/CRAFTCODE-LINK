@@ -52,6 +52,7 @@ const api = {
   releases: options=>invoke('releases',options),
   storage: options=>invoke('storage',options),
   diagnostics: options=>invoke('diagnostics',options),
+  aiDiagnostics: options=>invoke('ai-diagnostics',options),
   diagnosticMedia: options=>invoke('diagnostics-media',options),
   setFilePriority: value=>invoke('file-priority',value),
   setChatFileLimit:value=>invoke('chat-file-limit',value),

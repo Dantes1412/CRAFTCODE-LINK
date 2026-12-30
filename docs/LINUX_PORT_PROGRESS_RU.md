@@ -202,3 +202,42 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
    codes с redaction/rate-limit.
 7. Уведомить апстрим (issue/PR) о баге `hyprland-preview-share-picker` и
    предложить Omarchy фикс/обновление.
+
+## 9. Журнал продолжения — 30.12.2026 (свежая сессия)
+
+- **Тесты .250 → 0 падений (пункт 1 чек-листа).**
+  - `src/game/files.cjs` (`checkItem`): хост по-прежнему проверяет снимок
+    `audience` по `ticket` (старое вложение не выдаётся новому месту), а
+    гость-источник проверяет только, что читатель остаётся текущим местом
+    комнаты. Причина падения `game-files.test.cjs`: у гостя ростер приходит
+    без `ticket`, и снимок `audience`, сделанный до прихода ростера с новым
+    участником, не содержал его. Добавлен детерминированный тест
+    «guest source accepts a newly seated reader while the host keeps the
+    published ticket snapshot».
+  - `src/groups/recovery.cjs`: `run()` теперь планирует таймер на ближайший
+    `retry` (5-секундная защита от повторного запуска). Раньше после
+    реконнекта `wake()` приходил до истечения 5 с и больше не повторялся —
+    `owner.groups.files.live` не восстанавливался до таймаута теста 8.4 с.
+    `GroupFiles.start()` сбрасывает таймер. Тест
+    `three-device group resume` на .250: 3/3 PASS (16.0–16.1 с каждый).
+  - Полный `npm test` на .250 (ветка `feature/linux-port`, коммит `dbe7e6c`):
+    **tests 1247, pass 1232, fail 0, skipped 15, duration 124.9 с**.
+  - Коммит `dbe7e6c` отправлен в `Dantes1412/CRAFTCODE-LINK` (feature/linux-port).
+- **Системный звук Linux (MVP-2, часть).**
+  - Новый `src/linux/audio.cjs`: захват `parec --format=s16le --rate=48000
+    --channels=2 --device=@DEFAULT_MONITOR@` (PipeWire/PulseAudio monitor,
+    без root). `ProtectedAudio` на Linux (когда не передан тестовый
+    Windows-launch) читает raw PCM без заголовка `CCPCM01`; окно 30/80 мс и
+    выравнивание по 4-байтовым стереофреймам сохранены.
+  - `main.cjs`: `systemAudioSupported` на Linux определяется наличием
+    `parec`; `select-source` нормализует `audioMode` в `system`; UI
+    (`renderer/app.mjs`) на Linux использует системный monitor для экрана и
+    окна. Диагностический отчёт помечает источник как PipeWire/PulseAudio
+    monitor.
+  - Проверено на .250 (`tests/protected-audio.test.cjs` 9/9 PASS): реальный
+    захват 440 Гц тона через `paplay` → 92 блока, 353280 байт, peak=13107,
+    выравнивание 4 байта. Полный сценарий «звук экрана .250→.40» — в
+    финальной приёмке (см. ниже). Коммит `de6fc5f`.
+- **Что осталось на момент записи:** `pack:win`, `makepkg`/AppImage,
+  интеграция uinput-хелпера, TUN/TAP Go-хелперы, AI-диагностика и финальная
+  приёмка (детали ниже по журналу).
