@@ -17,7 +17,6 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { createRequire } = require('node:module');
 
 const root = path.resolve(__dirname, '..');
 const appPackage = require(path.join(root, 'package.json'));
@@ -112,11 +111,16 @@ async function copyProductionDependencies(applicationDirectory) {
     .map(([key, meta]) => ({ key, name: key.replace(/^node_modules\//, ''), version: meta.version }));
 
   async function copyDependency(name, parentDirectory) {
-    let packageFile;
-    try {
-      const scopedRequire = createRequire(path.join(parentDirectory, 'package.json'));
-      packageFile = scopedRequire.resolve(`${name}/package.json`);
-    } catch {
+    // Walk node_modules like Node's resolver. Do not require.resolve the
+    // package's package.json: modern packages (e.g. b4a) hide it behind an
+    // "exports" map while still being ordinary installed dependencies.
+    let packageFile = null;
+    for (let directory = parentDirectory; ; directory = path.dirname(directory)) {
+      const candidate = path.join(directory, 'node_modules', ...name.split('/'), 'package.json');
+      if (fs.existsSync(candidate)) { packageFile = candidate; break; }
+      if (path.dirname(directory) === directory) break;
+    }
+    if (!packageFile) {
       throw new Error(`Missing production dependency: ${name}. Run 'npm ci' before packaging.`);
     }
     const packageDirectory = path.dirname(packageFile);

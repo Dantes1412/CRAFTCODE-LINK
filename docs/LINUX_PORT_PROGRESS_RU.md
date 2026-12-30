@@ -131,13 +131,22 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
 
 ## 6. Сборка Linux-пакета
 
-На .250 выполнено `node scripts/package-linux.cjs --output dist/linux/craftcode-link --force`
-(результат и запуск launcher — см. итоговый отчёт/лог сессии). Launcher:
-`dist/linux/craftcode-link/craftcode-link --craftlink-profile=pkgtest --remote-debugging-port=9228`.
-Проверено: окно открывается, `app.isPackaged`-путь, профиль в
-`~/.config/CRAFTCODE LINK/profiles/pkgtest` (создан/прочитан), Electron не
-требует Node в системе. `--no-sandbox` не добавляется. PKGBUILD/AppImage не
-собирались (нужны `makepkg`/`appimagetool`; описание — `packaging/linux/README.md`).
+На .250: `node scripts/package-linux.cjs --output dist/linux/craftcode-link --force`
+→ `Production modules: 62; third-party notices: 62`, Electron runtime 45.2.3
+скопирован из `node_modules/electron/dist`, размер `dist/linux/craftcode-link`
+296 МБ (Electron + 62 prod-пакета + `src/` + docs).
+
+Попутно исправлен баг упаковщика: поиск зависимостей через
+`require.resolve('pkg/package.json')` падал на `b4a` (package.json скрыт
+`exports`-картой). Теперь `node_modules/<name>/package.json` ищется обходом
+каталогов вверх, как это делает Node.
+
+Запуск: `dist/linux/craftcode-link/craftcode-link --craftlink-profile=pkgtest --ozone-platform=wayland --remote-debugging-port=9228`.
+Проверено: окно открывается (`location.href` = `…/dist/linux/craftcode-link/resources/app/src/renderer/index.html`),
+через UI создан профиль `PkgLinux` (`~/.config/CRAFTCODE LINK/profiles/pkgtest/link-direct-v1.bin`,
+211 Б, шифрование `gnome_libsecret`, без `keystore-v1.key`), `--no-sandbox` не
+добавляется. `--appdir`/PKGBUILD/AppImage (`makepkg`, `appimagetool`) не
+собирались — черновики в `packaging/linux/`, инструкция в `packaging/linux/README.md`.
 
 ## 7. Что не работает / не проверено / блокеры
 
@@ -147,9 +156,13 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
    гостя; гонка). К MVP-1 не относится; исправлять аккуратно отдельным
    коммитом (обновлять `audience` при появлении ticket или отклонять offer до
    готовности ростера).
-2. **`tests/group-files.test.cjs:367`** — таймаут под нагрузкой (запущенный
-   Electron/CAPTURE); на чистом стенде в baseline проходил. Перепроверить на
-   свободной машине: `node --test --test-name-pattern='three-device group resume' tests/group-files.test.cjs`.
+2. **`tests/group-files.test.cjs:367` («three-device group resume…»)** —
+   нестабилен на .250: в baseline-прогоне прошёл (20.9 c), затем 3 раза упал на
+   `until(()=>owner.groups.files.live.has(ref.file))` (таймаут ~9.9 c, в т.ч. на
+   свободной машине без Electron). Изменённые нами файлы тест не использует
+   (`DirectService`, `GroupFiles` не трогались) — вероятно, тайминг/гонка
+   реконнекта на медленном CPU; воспроизводить и чинить отдельно:
+   `node --test --test-name-pattern='three-device group resume' tests/group-files.test.cjs`.
 3. **Голос/микрофон на .250** — не проверялся: на машине не подтверждено
    наличие микрофона; WebRTC-комната и видео работают. Проверить с
    USB/Bluetooth-микрофоном или синтетическим harness (`--craftlink-test-media`).
