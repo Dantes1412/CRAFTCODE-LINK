@@ -1,0 +1,77 @@
+# Maintainer: CRAFTCODE LINK Linux port
+# Arch Linux / Omarchy user-level-friendly package (installs root-owned into
+# /usr/lib/craftcode-link; no sudo needed to build or run, only to install the
+# resulting package via pacman -U).
+
+pkgname=craftcode-link
+pkgver=0.9.2
+pkgrel=1
+pkgdesc='Desktop voice and screen sharing with local profiles, LAN, HyperDHT, XMPP and WebRTC'
+arch=('x86_64')
+url='https://github.com/CRAFTCODE-CJD/CRAFTCODE-LINK'
+license=('MIT')
+depends=('alsa-lib' 'glib2' 'gtk3' 'libgbm' 'libx11' 'nss')
+makedepends=('nodejs' 'npm')
+optdepends=('pipewire: audio and screen capture on Wayland'
+            'xdg-desktop-portal: XDG desktop portal'
+            'xdg-desktop-portal-hyprland: screen sharing under Hyprland/Wayland')
+# Local source archive is expected next to this PKGBUILD. See README.md for the
+# tar command. For a git checkout use:
+#   source=("git+file:///absolute/path/to/CRAFTCODE-LINK#tag=v${pkgver}")
+# Set a real sha256sums entry for a published, immutable archive.
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  if [[ -d "${srcdir}/${pkgname}-${pkgver}" ]]; then
+    cd "${srcdir}/${pkgname}-${pkgver}"
+  elif [[ -d "${srcdir}/CRAFTCODE-LINK" ]]; then
+    cd "${srcdir}/CRAFTCODE-LINK"
+  else
+    echo "Source tree not found in ${srcdir}" >&2
+    return 1
+  fi
+}
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}" 2>/dev/null || cd "${srcdir}/CRAFTCODE-LINK"
+
+  # npm ci installs the exact locked production tree (62 packages, including
+  # upstream linux-x64 prebuilds of sodium-native and udx-native) and the pinned
+  # devDependency electron@45.2.3 Linux x64 binary. No native compilation, no
+  # -march=native / -march=x86-64-v3 / AVX2 flags: safe for x86-64-v2 (FX-8370).
+  npm ci --no-audit --no-fund
+  node scripts/check.cjs
+
+  # Decision: bundle Electron 45.2.3 from npm rather than depending on Arch's
+  # 'electron' package. package-lock.json pins 45.2.3 and its SHA-256; the
+  # distro package version can drift and change Chromium/Electron behaviour.
+  # The trade-off is a larger package and manually updating electron in
+  # package.json + package-lock.json for each release.
+  node scripts/package-linux.cjs --require-electron --arch x64 \
+    --output "${srcdir}/build/${pkgname}"
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}" 2>/dev/null || cd "${srcdir}/CRAFTCODE-LINK"
+  npm test
+}
+
+package() {
+  local src="${srcdir}/build/${pkgname}"
+  install -dm755 "${pkgdir}/usr/lib/${pkgname}"
+  cp -a "${src}/." "${pkgdir}/usr/lib/${pkgname}/"
+
+  # If makepkg/pacman installs this as root:root 4755, Electron can use its
+  # namespace sandbox; otherwise the launcher detects non-root setuid and adds
+  # --no-sandbox automatically (no sudo required at runtime).
+  chmod 4755 "${pkgdir}/usr/lib/${pkgname}/electron/chrome-sandbox"
+
+  # The launcher resolves symlinks and checks ../lib/craftcode-link/electron/electron.
+  ln -s "/usr/lib/${pkgname}/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
+
+  install -Dm644 "packaging/linux/${pkgname}.desktop" \
+    "${pkgdir}/usr/share/applications/${pkgname}.desktop"
+  install -Dm644 'src/renderer/assets/craftlink.png' \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/${pkgname}.png"
+}

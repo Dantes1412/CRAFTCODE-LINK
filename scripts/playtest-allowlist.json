@@ -7,7 +7,7 @@
   ],
   "src": [
     "chat-links.cjs", "entry.cjs", "game-capture.cjs", "github-releases.cjs", "graphics.cjs",
-    "install-integrity.cjs", "main-window.cjs", "main.cjs", "native-language.cjs", "notice-center.cjs",
+    "install-integrity.cjs", "keystore.cjs", "main-window.cjs", "main.cjs", "native-language.cjs", "notice-center.cjs",
     "offline-release-key.json", "offline-update.cjs", "preload.cjs", "profile-paths.cjs",
     "profile-relocations.cjs", "project-links.json", "protected-audio.cjs", "relay-endpoints.json",
     "release-update.cjs", "release-version.cjs", "report-retention.cjs", "storage-controls.cjs",

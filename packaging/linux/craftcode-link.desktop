@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=CRAFTCODE LINK
+GenericName=Voice and screen sharing
+Comment=Локальные профили, звонки, демонстрация экрана и передача файлов
+Exec=craftcode-link %U
+TryExec=craftcode-link
+Icon=craftcode-link
+Terminal=false
+Categories=Network;Chat;AudioVideo;
+Keywords=craftcode;link;voice;calls;screenshare;p2p;hyperdht;xmpp;
+StartupNotify=true
+# Wayland/Hyprland: XDG portal (xdg-desktop-portal-hyprland) is used for capture.
+# StartupWMClass and autostart are left out until verified on .250.

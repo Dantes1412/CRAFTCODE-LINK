@@ -8,7 +8,7 @@ const {DirectService}=require('./service.cjs');
 const {ProfileStore}=require('./identity.cjs');
 const {chatCommand}=require('./personal-chats.cjs');
 const {CameraConsent,promptCamera}=require('../files/camera-consent.cjs');
-function directIPC({handle,window,emit,checks,room,roomToken,openRoom,closeRoom,busy,ring,clearChatNotice,journal,downloads=()=>app.getPath('downloads'),downloadRoots=()=>[downloads()],
+function directIPC({handle,window,emit,checks,room,roomToken,openRoom,closeRoom,busy,ring,clearChatNotice,journal,storage,downloads=()=>app.getPath('downloads'),downloadRoots=()=>[downloads()],
   cleanupDownloads=()=>journal?.()?.discardAll(downloadRoots())??{pendingDownloads:0,unverifiedPartials:false}}){
   const lanCamera=new CameraConsent();
   let service,locked=false,directRoom=false,strict=true,dnd=false,paused=false,switching=false;
@@ -57,7 +57,7 @@ function directIPC({handle,window,emit,checks,room,roomToken,openRoom,closeRoom,
   });
   const get=()=>{
     if(service)return service;
-    service=new DirectService({boardChanged:board.changed,store:new ProfileStore(app.getPath('userData'),safeStorage),
+    service=new DirectService({boardChanged:board.changed,store:new ProfileStore(app.getPath('userData'),storage||safeStorage),
       attachmentIO:{downloads,downloadRoots,journal,checks,
         async choose(){
           const picked=await dialog.showOpenDialog(window(),{title:tr('Поделиться файлом'),properties:['openFile']});

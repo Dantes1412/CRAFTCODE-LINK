@@ -3,7 +3,22 @@ const {tr}=require('./native-language.cjs');
 
 // This process is the only place with filesystem/network privileges. The local
 // renderer gets a small capability API through preload.cjs, never Node or IPC.
-const { app, sharedTexture, BrowserWindow, Tray, Notification, clipboard, desktopCapturer, dialog, ipcMain, Menu, session, safeStorage, shell, systemPreferences, powerMonitor } = require('electron');
+const electron = require('electron');
+const { app, sharedTexture, BrowserWindow, Tray, Notification, clipboard, desktopCapturer, dialog, ipcMain, Menu, session, safeStorage, shell, systemPreferences, powerMonitor } = electron;
+
+// Chromium cannot reliably detect the Secret Service provider on tiling
+// compositors (Hyprland reports XDG_CURRENT_DESKTOP=Hyprland, not GNOME), so it
+// otherwise falls back to basic_text. Select the native OS keystore explicitly;
+// keystore.cjs still verifies the backend before any profile data is written.
+if (process.platform === 'linux' && !process.argv.some(value => value.startsWith('--password-store'))) {
+  const desktop = String(process.env.XDG_CURRENT_DESKTOP || '').toUpperCase();
+  app.commandLine.appendSwitch('password-store', /KDE|PLASMA/.test(desktop) ? 'kwallet6' : 'gnome-libsecret');
+}
+const { createKeystore } = require('./keystore.cjs');
+let secureStorage = null;
+
+const profileDir = () => app.getPath('userData');
+const storage = () => secureStorage || (secureStorage = createKeystore({ backend: safeStorage, directory: profileDir() }));
 const { attachTray, reveal } = require('./tray.cjs');
 const os = require('node:os');
 const path = require('node:path');
@@ -70,12 +85,17 @@ const gameCapture=new (require('./game-capture.cjs').GameCapture)({
 function clearCapture() {
   gameCapture.stop();
   play?.reset();
-  sourceRequest++;lastSources.clear();windowOwners.clear();
+  sourceRequest++;lastSources.clear();windowOwners.clear();sourceCache.clear();
   captureSelection=null;audioGrant=null;streamAudio.stop();liveCamera.reset();
 }
 let lastSources = new Set();
 let lastSourcesAt = 0;
 let sourceRequest = 0;
+// Wayland exposes a portal-selected stream through desktopCapturer.getSources.
+// Each call opens a fresh portal picker, so the Linux display-media handler
+// reuses the exact DesktopCapturerSource returned to the renderer instead of
+// asking the portal again (which would show a second picker and a new id).
+let sourceCache = new Map();
 let quitting = false;
 let trayController,windowRecovery;
 
@@ -333,7 +353,7 @@ function registerIPC() {
   handle('flush-local-preferences',()=>mainWindow.webContents.session.flushStorageData());
 
   const pendingDownloads=discard=>require('./files/pending-download-cleanup.cjs').pendingDownloads(storageLocationController,discard);
-  direct=require('./direct/ipc.cjs').directIPC({handle,checks,window:()=>mainWindow,journal:()=>partialJournal,cleanupDownloads:()=>pendingDownloads(true),
+  direct=require('./direct/ipc.cjs').directIPC({handle,checks,window:()=>mainWindow,journal:()=>partialJournal,storage:storage(),cleanupDownloads:()=>pendingDownloads(true),
     downloads:()=>storageLocationController.downloads(),downloadRoots:()=>storageLocationController.downloadRoots(),
     emit:e=>{if(e.type==='game-invited'||e.type==='game-requested')trayController?.ring(e.type==='game-requested'?'game-request':'game',e);sendEvent(e);},room:()=>currentRoom?.getInfo(),roomToken:()=>currentRoom,openRoom,closeRoom,busy:()=>!!currentRoom||roomTransition,ring:(kind,info)=>trayController?.ring(kind,info),clearChatNotice:id=>trayController?.clearChatNotice(id)});
   const power=isolatedPlaytest&&process.platform==='win32'&&process.arch==='x64'?require('./play/adapter-power.cjs'):null;
@@ -646,6 +666,7 @@ function registerIPC() {
     const request = ++sourceRequest;
     windowOwners.clear();
     lastSources.clear();
+    sourceCache = new Map();
     const sources = await desktopCapturer.getSources({
       types: [type],
       thumbnailSize: { width: 300, height: 180 },
@@ -659,6 +680,7 @@ function registerIPC() {
     if(currentRoom!==room||request!==sourceRequest)return [];
     windowOwners=owners;
     lastSources = new Set(ids);
+    sourceCache = new Map(limited.map(source => [source.id, source]));
     lastSourcesAt = Date.now();
     return limited.map((source) => ({
       id: source.id,
@@ -770,12 +792,20 @@ function configurePermissions(appSession) {
     }
     try {
       if(gameCapture.retiring&&!await gameCapture.drained()){callback(null);return;}
-      const sources = await desktopCapturer.getSources({
-        types: [selected.id.startsWith('screen:') ? 'screen' : 'window'],
-        thumbnailSize: { width: 0, height: 0 },
-        fetchWindowIcons: false,
-      });
-      const source = sources.find((candidate) => candidate.id === selected.id);
+      let source;
+      if(process.platform==='linux'){
+        // The portal picker already ran for the list request that produced
+        // selected.id; reuse that live source. A different list request or a
+        // cleared cache invalidates the selection.
+        source = selected.request===sourceRequest && !captureSelection ? sourceCache.get(selected.id) : null;
+      } else {
+        const sources = await desktopCapturer.getSources({
+          types: [selected.id.startsWith('screen:') ? 'screen' : 'window'],
+          thumbnailSize: { width: 0, height: 0 },
+          fetchWindowIcons: false,
+        });
+        source = sources.find((candidate) => candidate.id === selected.id);
+      }
       const owner=source&&selected.owner?(await inspectSources([source.id],linkProcesses())).get(source.id):null;
       if (!source || gameCapture.retiring || (gameCapture.active&&!gameCapture.active.ready) ||
           (selected.together&&selected.authority!==playAuthority()) || (selected.owner&&!identical(selected.owner,owner)) || selected.expires<Date.now() ||
@@ -784,6 +814,7 @@ function configurePermissions(appSession) {
         return;
       }
       acceptSelection(selected,true);
+      sourceCache.delete(selected.id);
       callback({video:source});  // No endpoint loopback, even if a renderer requests audio.
 
     } catch {
@@ -890,13 +921,14 @@ async function createWindow() {
 
 app.whenReady().then(async () => {
   uiLanguage.load(app.getPath('userData'));
+  storage();
   if(process.platform==='win32'){
     const {PartialJournal}=require('./files/partial-journal.cjs');
     partialJournal=new PartialJournal(app.getPath('userData'));
     // The journal itself is only a deletion receipt. Preserve a DM or group part on
     // restart exclusively for a current, authenticated download checkpoint.
     const {ProfileStore,publicCard}=require('./direct/identity.cjs');
-    const profiles=new ProfileStore(app.getPath('userData'),safeStorage);let claims=new Map();
+    const profiles=new ProfileStore(app.getPath('userData'),storage());let claims=new Map();
     try{
       const profile=profiles.read();
       if(profile){
@@ -911,7 +943,7 @@ app.whenReady().then(async () => {
     for(const downloads of storageLocationController.downloadRoots())await partialJournal.recover(downloads,claims).catch(()=>{});
   }
   Menu.setApplicationMenu(null);
-  accountProfile = new AccountProfile(app.getPath('userData'), safeStorage);
+  accountProfile = new AccountProfile(app.getPath('userData'), storage());
   registerIPC();
   powerMonitor.on('resume',systemResumed);
   await createWindow();
