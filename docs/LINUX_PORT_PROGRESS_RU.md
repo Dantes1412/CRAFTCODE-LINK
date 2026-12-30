@@ -21,7 +21,7 @@
 | Диагностический ZIP на обеих сторонах | **PASS** | 5 файлов, SHA256SUMS, `platform linux/win32`, redaction OK |
 | `npm test` на Linux | **PASS, 0 падений** | 30.12.2026 (продолжение): tests 1281, pass 1266, fail 0, skip 15; см. §9–§10 |
 | Сборка Linux-пакета `scripts/package-linux.cjs` | **PASS (собрано и запущено)** | standalone + AppDir + 4 Go-хелпера; см. §6, §10 |
-| `makepkg`/AppImage | **PASS** | `makepkg` 0.9.2-2 + `pacman -U` + запуск; AppImage 123 МБ + запуск; см. §10 |
+| `makepkg`/AppImage | **PASS** | `makepkg` 0.9.2-3 + `pacman -U` + запуск; AppImage 123 МБ + запуск; см. §10 |
 | MVP-2 (Remote Play: ввод/звук/оверлей) | **PASS частично** | звук: PipeWire monitor в обе стороны (метрики); ввод: uinput-хелпер и обёртка проверены на .250; оверлей Wayland отключён/задокументирован; см. §9–§10 |
 | MVP-3 (игровая LAN/TUN) | **PASS (TUN/Go-хелперы)** | TUN + setcap + cleanup на .250; сквозной матч .40↔.250 не проверялся; см. §10 |
 | AI-диагностика в LINK | **PASS** | кнопка + автотриггеры + аудит; реальный `opencode run` на .250; см. §9–§10 |
@@ -270,8 +270,9 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
   tests/protected-audio.test.cjs` на .250 — 43/43 PASS.
 - `node scripts/build-linux-helpers.cjs` на .250 — 4 статических ELF amd64
   (`GOAMD64=v1`, `CGO_ENABLED=0`, stripped):
-  `link-game efa0b710…`, `link-route-watch 1ad7642e…`,
-  `link-audio abd45f4e…`, `link-input a30f412c…`.
+  `link-game 2e242578…` (финальная сборка с токеном через stdin),
+  `link-route-watch 1ad7642e…`, `link-audio abd45f4e…`,
+  `link-input a30f412c…`. Go-тесты и `go vet` четырёх модулей на .250 — PASS.
 - **Windows .40:** `npm run pack:win` (Go из
   `E:\Voice and mesdg\CRAFTCODE-LINK-RemotePlay\tools\go`, модули из
   `.gopath` скопированы в temp) — **PASS**: `out/CRAFTCODE-LINK-0.9.2-win-x64`,
@@ -287,9 +288,9 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
   исправлен кроссплатформенно (POSIX-режим проверяется не на win32; symlink-
   тест делает `t.skip` только при `EPERM/EACCES` на win32), после чего
   `node --test tests/keystore.test.cjs` — 5 pass, 1 skip, 0 fail.
-- **Полный `npm test` на .40 после правки:** **PASS** — tests 1281, pass 1277,
-  fail 0, skipped 4, duration 133.5 с. Windows-сборка и Playtest allowlist не
-  сломаны; `tests/playtest-package.test.cjs` 6/6 PASS.
+- **Полный `npm test` на .40 после всех правок (финальный):** **PASS** — tests
+  1281, pass 1276, fail 0, skipped 5, 0 fail. Windows-сборка и Playtest
+  allowlist не сломаны; `tests/playtest-package.test.cjs` 6/6 PASS.
 
 ### 10.3. Упаковка (PKGBUILD, AppImage, standalone)
 
@@ -301,20 +302,28 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
   поддерживает `CRAFTLINK_ELECTRON_DIST` (офлайн-сборка без скачивания
   Electron), `package-linux.cjs --require-linux-helpers` кладёт 4 хелпера в
   `resources/app/bin/linux`.
-- `makepkg -f --nocheck` в `/tmp/craftlink-pkgbuild`: **PASS**,
-  `craftcode-link-0.9.2-2-x86_64.pkg.tar.zst` 127 МБ. `pacman -U` установил
-  `/usr/lib/craftcode-link`, `/usr/bin/craftcode-link`, `.desktop`, иконку;
-  `chrome-sandbox` — `4755 root:root`; `link-game` получил
-  `cap_net_admin=ep`. Запуск `/usr/bin/craftcode-link --craftlink-profile=pkgfinal
-  --ozone-platform=wayland --remote-debugging-port=9231` — **PASS** (CDP, профиль,
-  звук monitor, AI).
+- `makepkg -f` (полный `check()`: `npm test` 1281/1266/0/15 + `go test ./...`
+  четырёх Linux-модулей) в `/tmp/craftlink-pkgbuild`: **PASS** (rc=0),
+  `craftcode-link-0.9.2-3-x86_64.pkg.tar.zst` 127 МБ, `.INSTALL` включён.
+  `pacman -U` установил `/usr/lib/craftcode-link`, `/usr/bin/craftcode-link`,
+  `.desktop`, иконку; `chrome-sandbox` — `4755 root:root`; `link-game` получил
+  `cap_net_admin=ep`. Запуск `/usr/bin/craftcode-link
+  --craftlink-profile=pkgfinal3 --ozone-platform=wayland --remote-debugging-port=9231`
+  — **PASS** (CDP, `aiAuto=false`, `systemAudioBackend=pipewire-monitor`,
+  обновлённые тексты). Реальный `game-create` + `game-enable` на финальном
+  пакете: `craftlink0` `10.157.71.1/24`, helper запущен **без токена в argv**
+  (видно `ps`: только `ip port`), default route не изменён; после отключения
+  интерфейс и helper исчезли.
 - AppImage собран `appimagetool` (скачан через gh-proxy, runtime-x86_64 — тоже;
   `--runtime-file`), `ARCH=x86_64 --comp zstd`: **PASS**,
   `dist/linux/CRAFTCODE-LINK-0.9.2-x86_64.AppImage` 123 МБ. Запуск с
   `--appimage-extract-and-run --craftlink-profile=appimgtest --ozone-platform=wayland`
   — **PASS** (CDP, профиль `AppImage`, `systemAudioBackend=pipewire-monitor`,
-  AI-провайдер `opencode`). `StartupWMClass=craftcode-link` добавлен в
-  `.desktop`, autostart описан в `docs/LINUX_RU.md`.
+  AI-провайдер `opencode`; финальная пересборка с `SHA256SUMS.txt` также
+  запущена — профиль `appimgfinal`). `StartupWMClass=craftcode-link` добавлен в
+  `.desktop`, autostart описан в `docs/LINUX_RU.md` (Hyprland — `exec-once`).
+- Финальный Windows `pack:win` после правок ревью — **PASS** (лог
+  `pack-win-final.log`), упакованный exe синхронизирован с `run-win`.
 - Установлены на .250 (для сборки/проверки): `go` (2:1.27.4-1, повторная
   попытка после таймаута зеркала), `npm` 12.2.3-1 (+`node-gyp`, `nodejs-nopt`,
   `semver`). `packaging/linux/README.md` обновлён (хелперы, права, AppImage,

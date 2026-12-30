@@ -376,7 +376,7 @@ Diag ZIP: имя, complete, sha256sum -c, redaction: найдено/не най�
 
 ## Финальные результаты приёмки (30.12.2026, сессия продолжения)
 
-Проверено на установленном пакете `craftcode-link 0.9.2-2` на .250
+Проверено на установленном пакете `craftcode-link 0.9.2-3` на .250
 (`/usr/bin/craftcode-link`, Wayland) и на .40 (упакованный
 `CRAFTCODE-LINK.exe` и dev Electron для кросс-сценариев); детали — в
 `docs/LINUX_PORT_PROGRESS_RU.md` §10.

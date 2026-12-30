@@ -361,10 +361,10 @@ Structure отчёта: дата, коммит, машина и окружени
 | --- | --- | --- |
 | L0 | `node scripts/check.cjs` | **PASS**: `Syntax OK: 600 JavaScript files` (проверено на .40 и .250) |
 | L1 Linux | `npm test` на .250 | **PASS**: tests 1281, pass 1266, fail 0, skip 15, 133.1 с |
-| L1 Windows | `npm test` на .40 | **PASS**: tests 1281, pass 1277, fail 0, skip 4, 133.5 с |
+| L1 Windows | `npm test` на .40 | **PASS**: tests 1281, pass 1276, fail 0, skip 5, 133.5 с |
 | L1 targeted | `node --test tests/ai-diagnostics.test.cjs tests/linux-input.test.cjs tests/game-linux-helpers.test.cjs tests/route-watch.test.cjs tests/protected-audio.test.cjs` | **PASS**: 43/43 на .250; `ai-diagnostics` 10/10 |
 | Go | `go test ./...`, `go vet ./...` для `native/game-lan`, `native/route-watch`, `native/loopback`, `native/linux-input` (Linux) | **PASS** (8/8 linux-input и др.) |
-| L2 Linux | установленный пакет `craftcode-link 0.9.2-2` + Wayland `--ozone-platform=wayland` | **PASS**: CDP, профили, `systemAudioBackend=pipewire-monitor`, AI-провайдер `opencode` |
+| L2 Linux | установленный пакет `craftcode-link 0.9.2-3` + Wayland `--ozone-platform=wayland` | **PASS**: CDP, профили, `systemAudioBackend=pipewire-monitor`, AI-провайдер `opencode` |
 | L2 AppImage | `--appimage-extract-and-run` | **PASS**: профиль `AppImage`, окружение Linux |
 | L2 Windows | `pack:win` + запуск `CRAFTCODE-LINK.exe` (профиль `win-pkg-smoke`) | **PASS**: `platform=win32`, `systemAudioBackend=wasapi`, диагностика, AI-вкладка |
 | L3 кросс | чат/файлы/звонок/экран/системный звук .40↔.250 | **PASS** (см. `LINUX_ACCEPTANCE_RU.md` финал; 1920×1080 VP8, direct UDP, звук через метрики) |

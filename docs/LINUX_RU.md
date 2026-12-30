@@ -60,7 +60,7 @@ mkdir -p /tmp/craftlink-pkgbuild && cp /tmp/craft-code-link-0.9.2.tar.gz packagi
 cd /tmp/craftlink-pkgbuild
 CRAFTLINK_ELECTRON_DIST="$HOME/Work/CRAFTCODE-LINK/node_modules/electron/dist" \
   makepkg -f
-sudo pacman -U --noconfirm craftcode-link-0.9.2-2-x86_64.pkg.tar.zst
+sudo pacman -U --noconfirm craftcode-link-0.9.2-3-x86_64.pkg.tar.zst
 ```
 
 - `CRAFTLINK_ELECTRON_DIST` необязателен: без него `makepkg` делает обычный
@@ -73,7 +73,7 @@ sudo pacman -U --noconfirm craftcode-link-0.9.2-2-x86_64.pkg.tar.zst
   упаковывает `/usr/lib/craftcode-link`, symlink `/usr/bin/craftcode-link`,
   `.desktop` и иконку. Для `chrome-sandbox` ставится `4755`; `options=('!strip'
   '!debug')` сохраняет официальный Electron и Go-хелперы без изменений.
-- Проверено на .250: пакет `craftcode-link-0.9.2-2-x86_64.pkg.tar.zst`
+- Проверено на .250: пакет `craftcode-link-0.9.2-3-x86_64.pkg.tar.zst`
   (127 МБ) собран, установлен, `/usr/bin/craftcode-link` запускается под
   Wayland с профилем `pkgfinal`; профиль и ключи создаются с правами `0600`.
 - После обновления пакета при необходимости заново выдайте право TUN (см. §4).
@@ -290,7 +290,7 @@ cat dist/linux/craftcode-link/BUILD-INFO.json
 | `npm test` Linux | **PASS**: tests 1281, pass 1266, fail 0, skip 15 (133 с) |
 | `npm test` Windows (.40) | **PASS** после кросс-платформенной правки `keystore.test.cjs` (см. журнал) |
 | `npm run pack:win` (.40) | **PASS**: `out/CRAFTCODE-LINK-0.9.2-win-x64`, все helper-бинарники и Electron проверены; запуск упакованного exe и диагностика — PASS |
-| `makepkg` + `pacman -U` (.250) | **PASS**: 0.9.2-2, установлен, запущен Wayland-профиль `pkgfinal` |
+| `makepkg` + `pacman -U` (.250) | **PASS**: 0.9.2-3, установлен, запущен Wayland-профиль `pkgfinal` |
 | AppImage (.250) | **PASS**: 123 МБ, запуск `--appimage-extract-and-run` |
 | Чат / файлы .40↔.250 | **PASS** (новые сообщения и файлы `linux-pkg.txt`/`windows-pkg.txt`, SHA-256) |
 | Звонок + экран Linux→Windows | **PASS**: VP8 1920×1080 29–30 FPS, direct UDP, RTT 3–10 мс; звук tx 127 кбит/с → rx jitter 10 мс, buffer 94 мс, concealed 0 |
