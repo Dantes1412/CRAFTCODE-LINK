@@ -19,7 +19,7 @@
 | Демонстрация экрана .40→.250 | **PASS** | Linux: `Экран · WinSmoke В эфире`, `remoteVideo` 1920×1080, кадр декодирован |
 | Голос/микрофон .250 | **NOT TESTED** | наличие микрофона на .250 не проверялось; звук в звонке не тестировался |
 | Диагностический ZIP на обеих сторонах | **PASS** | 5 файлов, SHA256SUMS, `platform linux/win32`, redaction OK |
-| `npm test` на Linux | **PASS с 1 известным падением** | 1224 pass, 15 skip, 1 fail (`game-files.test.cjs`, есть и на чистом main) |
+| `npm test` на Linux | **PASS с 2 известными падениями** | финально: tests 1246, pass 1229, fail 2, skip 15; `game-files.test.cjs` (есть и на чистом main) и нестабильный `group-files.test.cjs`; `keystore.test.cjs` и `playtest-package.test.cjs` — 6/6 |
 | Сборка Linux-пакета `scripts/package-linux.cjs` | **PASS (собрано и запущено)** | см. §6 |
 | `makepkg`/AppImage | **NOT TESTED** | черновики в `packaging/linux/` |
 | MVP-2 (Remote Play: ввод/звук/оверлей) | **NOT STARTED** | план в `docs/LINUX_PORT_PLAN_RU.md` |
@@ -126,8 +126,8 @@ Windows-путь в `main.cjs`/`direct/ipc.cjs` сохранён: на win32 `ke
 - `node --test tests/keystore.test.cjs` — **6/6 PASS**.
 - `node --test tests/playtest-package.test.cjs` — **6/6 PASS** (после добавления `keystore.cjs` в `scripts/playtest-allowlist.json`).
 - `npm test` (чистый main, до правок): **tests 1240, pass 1224, fail 1, skipped 15**, `tests/game-files.test.cjs:49` (не MVP-1; падает и без наших изменений).
-- `npm test` (после правок, с запущенными Electron-стендами): 1246 тестов, 3 падения: `game-files.test.cjs:49` (как в baseline), `group-files.test.cjs:367` (таймаут `until` 10 c под нагрузкой CPU; в baseline проходил за 20.9 c), `playtest-package.test.cjs` (исправлено allowlist → PASS). После остановки Electron `group-files.test.cjs` проверялся отдельно — см. §7.
-- `scripts/check.cjs` (на .40): `Syntax OK: 589 JavaScript files`.
+- `npm test` (финальный прогон ветки `feature/linux-port` 171aa61, без запущенных Electron): **tests 1246, pass 1229, fail 2, skipped 15** — падают те же `game-files.test.cjs:49` (как в baseline) и `group-files.test.cjs:367` (нестабилен на .250; в baseline прошёл один раз); все остальные тесты, включая `keystore.test.cjs` (6/6) и `playtest-package.test.cjs` (6/6), проходят.
+- `node scripts/check.cjs` на .250: `Syntax OK: 591 JavaScript files` (на .40: 589).
 
 ## 6. Сборка Linux-пакета
 

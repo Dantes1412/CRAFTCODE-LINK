@@ -223,7 +223,7 @@ correlation ID, reason codes). Точный перечень вывода и п�
 | Автообновление с GitHub | не работает | `src/update-service.cjs` рассчитан на установщик Windows x64 (`Этот установщик предназначен для Windows x64`); в Linux обновление ручное |
 | `--no-sandbox` | не используется по умолчанию | Chromium запускается со штатной песочницей через user namespaces (проверено на .250: Electron 45.2.3 из npm, `chrome-sandbox` не setuid) |
 | Нативные N-API пребилды `linux-x64` | **работает** | `sodium-native@5.2.0`, `udx-native@1.22.1` из npm; HyperDHT и LAN-дружба с .40 работают на Electron 45.2.3 |
-| Тесты `npm test` на Linux | 1 известное падение | 1224+ pass; `tests/game-files.test.cjs` («three admitted LAN clients…», игровая LAN-передача файлов) падает и на чистом main (тайминг/race, не MVP-1); `tests/group-files.test.cjs` нестабилен под нагрузкой |
+| Тесты `npm test` на Linux | 2 известных падения | финально 1229 pass / 2 fail / 15 skip: `tests/game-files.test.cjs` («three admitted LAN clients…», игровая LAN-передача файлов) падает и на чистом main (тайминг/race, не MVP-1); `tests/group-files.test.cjs` нестабилен на .250 |
 
 ## 8. Безопасность и права
 
