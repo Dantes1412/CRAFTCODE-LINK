@@ -159,37 +159,15 @@ func trustedXboxDriver(system string) *os.File {
 }
 
 func installedXboxBus() (xboxBus, string) {
-	return selectXboxBus(false)
+	return selectXboxBus()
 }
 
-// Installation status is read-only and specific to the optional component.
+// Installation status is read-only and covers both reviewed backends.
 func viiperStatus() string {
-	return xboxCheck(func() (xboxBus, string) { return selectXboxBus(true) })
+	return xboxCheck(installedXboxBus)
 }
 
-func selectXboxBus(viiperOnly bool) (xboxBus, string) {
-	if runtime.GOARCH != "amd64" {
-		return nil, "unsupported"
-	}
-	var buffer [512]uint16
-	count, _, _ := xboxKernel.NewProc("GetSystemDirectoryW").Call(uintptr(unsafe.Pointer(&buffer)), uintptr(len(buffer)))
-	if count == 0 || count >= uintptr(len(buffer)) {
-		return nil, xboxUnavailable
-	}
-	system := syscall.UTF16ToString(buffer[:count])
-	if !filepath.IsAbs(system) {
-		return nil, xboxUnavailable
-	}
-	start, status := installedViiper(system)
-	if status != "" {
-		return nil, status
-	}
-	if start != nil {
-		return newViiperBus(system, start)
-	}
-	if viiperOnly {
-		return nil, xboxMissing
-	}
+func installedVigemBus(system string) (xboxBus, string) {
 	path, reason := xboxInterface(system)
 	if reason != "" {
 		return nil, reason
@@ -222,4 +200,37 @@ func selectXboxBus(viiperOnly bool) (xboxBus, string) {
 		return nil, xboxUnavailable
 	}
 	return bus, ""
+}
+
+func selectXboxBus() (xboxBus, string) {
+	if runtime.GOARCH != "amd64" {
+		return nil, "unsupported"
+	}
+	var buffer [512]uint16
+	count, _, _ := xboxKernel.NewProc("GetSystemDirectoryW").Call(uintptr(unsafe.Pointer(&buffer)), uintptr(len(buffer)))
+	if count == 0 || count >= uintptr(len(buffer)) {
+		return nil, xboxUnavailable
+	}
+	system := syscall.UTF16ToString(buffer[:count])
+	if !filepath.IsAbs(system) {
+		return nil, xboxUnavailable
+	}
+	// ViGEmBus gives every virtual controller a unique serial, so several
+	// pads can coexist. Prefer the reviewed driver whenever it is installed
+	// and fall back to VIIPER otherwise.
+	bus, vigem := installedVigemBus(system)
+	if bus != nil {
+		return bus, ""
+	}
+	start, status := installedViiper(system)
+	if status != "" {
+		return nil, status
+	}
+	if start != nil {
+		return newViiperBus(system, start)
+	}
+	if vigem != "" {
+		return nil, vigem
+	}
+	return nil, xboxMissing
 }

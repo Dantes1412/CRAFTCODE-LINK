@@ -8,13 +8,14 @@ package main
 // No arbitrary command numbers, device paths or buffers are accepted over IPC.
 import (
 	"encoding/binary"
+	"math/bits"
 	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
-// FILE_DEVICE_BUS_EXTENDER, METHOD_BUFFERED, write access (read/write for index).
+// FILE_DEVICE_BUS_EXTENDER, METHOD_BUFFERED, write access.
 const (
 	busWrite     = 0x2a<<16 | 2<<14
 	ioctlPlug    = busWrite | 0x801<<2
@@ -22,7 +23,6 @@ const (
 	ioctlVersion = busWrite | 0x803<<2
 	ioctlReady   = busWrite | 0x804<<2
 	ioctlSubmit  = busWrite | 0xa02<<2
-	ioctlIndex   = busWrite | 1<<14 | 0xa07<<2
 )
 
 var (
@@ -36,6 +36,9 @@ type winXboxBus struct {
 	handle, event syscall.Handle
 	caps          *syscall.LazyProc
 	serial        uint32
+	before        uint8
+	index         uint32
+	verified      bool
 }
 
 func (b *winXboxBus) close() bool {
@@ -45,6 +48,7 @@ func (b *winXboxBus) close() bool {
 	ok := syscall.CloseHandle(b.handle) == nil
 	b.handle = 0
 	b.serial = 0
+	b.verified = false
 	if b.event != 0 {
 		ok = syscall.CloseHandle(b.event) == nil && ok
 		b.event = 0
@@ -53,8 +57,24 @@ func (b *winXboxBus) close() bool {
 }
 
 // Query capabilities, not input state, to avoid reading other players' keys.
+// The free mask observed before plugging is the baseline for locating the
+// new controller position after the bus reports it ready.
 func (b *winXboxBus) free() (uint8, bool) {
-	return freeXboxPositions(b.caps)
+	mask, ok := freeXboxPositions(b.caps)
+	if ok && b.serial == 0 {
+		b.before = mask
+	}
+	return mask, ok
+}
+
+// presentAt confirms through XInput itself that the position is connected.
+func (b *winXboxBus) presentAt(idx uint32) bool {
+	if idx >= 4 {
+		return false
+	}
+	var caps [8]uint32 // XINPUT_CAPABILITIES, with space for alignment
+	code, _, _ := b.caps.Call(uintptr(idx), 0, uintptr(unsafe.Pointer(&caps)))
+	return code == 0
 }
 
 func freeXboxPositions(getCaps *syscall.LazyProc) (uint8, bool) {
@@ -86,19 +106,13 @@ func (b *winXboxBus) requestUntil(command uint32, data []byte, ms uint32, active
 	}
 	overlapped := &syscall.Overlapped{HEvent: b.event}
 	size := uint32(len(data))
-	var out *byte
-	var needed uint32
-	if command == ioctlIndex {
-		out = &data[0]
-		needed = size
-	}
 	// CancelIoEx only requests cancellation. Keep all buffers pinned until
 	// the kernel reports completion, including on the timeout path.
 	var pinned runtime.Pinner
 	pinned.Pin(overlapped)
 	pinned.Pin(&data[0])
 	defer pinned.Unpin()
-	err := syscall.DeviceIoControl(b.handle, command, &data[0], size, out, needed, nil, overlapped)
+	err := syscall.DeviceIoControl(b.handle, command, &data[0], size, nil, 0, nil, overlapped)
 	if err != nil && err != syscall.ERROR_IO_PENDING {
 		return err
 	}
@@ -130,9 +144,6 @@ func (b *winXboxBus) requestUntil(command uint32, data []byte, ms uint32, active
 	if ok == 0 {
 		return failure
 	}
-	if needed > 0 && received != needed {
-		return syscall.EIO
-	}
 	return nil
 }
 func busHeader(data []byte, id uint32) {
@@ -162,20 +173,45 @@ func (b *winXboxBus) waitReady(serial uint32, active func() bool) bool {
 	}
 	var msg [8]byte
 	busHeader(msg[:], serial)
-	return b.requestUntil(ioctlReady, msg[:], 2200, active) == nil
+	if b.requestUntil(ioctlReady, msg[:], 2200, active) != nil {
+		return false
+	}
+	// ViGEmBus 1.22 does not reliably return IOCTL_XUSB_GET_USER_INDEX data.
+	// Locate the new position by the single XInput slot that became occupied
+	// since the baseline was taken, then confirm it through XInput itself.
+	until := time.Now().Add(1600 * time.Millisecond)
+	for active() && time.Now().Before(until) {
+		after, ok := freeXboxPositions(b.caps)
+		if !ok {
+			return false
+		}
+		if idx, ok := xboxSlotFromMask(b.before, after); ok && b.presentAt(idx) {
+			b.index, b.verified = idx, true
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
 }
+
+// xboxSlotFromMask accepts only one newly occupied position. A wider change
+// means another controller appeared at the same time; the caller must retry.
+func xboxSlotFromMask(before, after uint8) (uint32, bool) {
+	diff := before ^ after
+	if before > 15 || after > 15 || after&^before != 0 || bits.OnesCount8(diff) != 1 {
+		return 0, false
+	}
+	return uint32(bits.TrailingZeros8(diff)), true
+}
+
 func (b *winXboxBus) userIndex(serial uint32) (uint32, bool) {
-	if serial == 0 || serial != b.serial {
+	if serial == 0 || serial != b.serial || !b.verified {
 		return 0, false
 	}
-	var msg [12]byte
-	busHeader(msg[:], serial)
-	binary.LittleEndian.PutUint32(msg[8:], ^uint32(0))
-	if b.request(ioctlIndex, msg[:], 30) != nil {
-		return 0, false
-	}
-	idx := binary.LittleEndian.Uint32(msg[8:])
-	return idx, idx < 4 && binary.LittleEndian.Uint32(msg[:]) == 12 && binary.LittleEndian.Uint32(msg[4:]) == serial
+	// Check only our confirmed position on the hot path. Once lost, a
+	// controller taking the same position cannot revive the grant.
+	b.verified = b.presentAt(b.index)
+	return b.index, b.verified
 }
 func xboxReport(serial uint32, state gamepad) [20]byte {
 	var msg [20]byte
@@ -202,5 +238,7 @@ func (b *winXboxBus) unplug(serial uint32) bool {
 	var msg [8]byte
 	busHeader(msg[:], serial)
 	b.serial = 0
+	b.verified = false
+	b.index = 0
 	return b.request(ioctlUnplug, msg[:], 80) == nil
 }

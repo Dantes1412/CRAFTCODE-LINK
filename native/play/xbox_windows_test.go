@@ -279,6 +279,22 @@ func TestXboxHotplugDuringAttachOrBlurDuringWrite(t *testing.T) {
 	}
 }
 
+func TestXboxSlotFromFreeMask(t *testing.T) {
+	for _, c := range []struct {
+		before, after uint8
+		idx           uint32
+		ok            bool
+	}{
+		{14, 12, 1, true}, {12, 8, 2, true}, {8, 0, 3, true}, {1, 0, 0, true}, {15, 14, 0, true},
+		{0, 0, 0, false}, {14, 14, 0, false}, {14, 8, 0, false}, {12, 14, 0, false}, {15, 16, 0, false},
+	} {
+		idx, ok := xboxSlotFromMask(c.before, c.after)
+		if idx != c.idx || ok != c.ok {
+			t.Fatalf("mask %04b -> %04b = %d,%v want %d,%v", c.before, c.after, idx, ok, c.idx, c.ok)
+		}
+	}
+}
+
 func TestXboxStreamReleasesEvenWhenPipeFails(t *testing.T) {
 	setup := inputSetup{Mode: "pad", Slot: 2, VirtualXbox: true, Confirm: true}
 	for _, step := range []struct {

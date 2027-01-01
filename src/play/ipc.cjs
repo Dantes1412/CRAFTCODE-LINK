@@ -112,9 +112,12 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
     session.stopAll('unsupported');unregister();session.notify();
   }
   // A remote request and a detached overlay can never grant a system device.
+  // Only other XInput grants may already be active; any other grant or a
+  // shared-turn seat keeps the exclusive rule.
+  const xboxAvailable=()=>![...session.peers.values()].some(e=>e.grant&&e.grant.mode!=='xbox');
   const xbox=xboxPanel({check:checkXbox,now,valid:(target,token)=>!!target&&!!token&&
     target===session.target&&token===activeToken&&session.sharing&&overlayState!=='view-only'&&
-    !!probe?.approved&&focused()&&!session.recovery.anyHost()&&![...session.peers.values()].some(e=>e.grant)});
+    !!probe?.approved&&focused()&&!session.recovery.anyHost()&&xboxAvailable()});
   function offer(peer,channel,mode,slot,request,text=false,confirmXbox=false,addressBar=false){
     if((mode==='xbox')!==confirmXbox||confirmXbox&&!xbox.canOffer(session.target,activeToken))return false;
     if(typeof text!=='boolean'||text&&(mode!=='both'||!probe?.approved)||

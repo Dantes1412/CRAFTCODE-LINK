@@ -22,6 +22,7 @@ const reasons={
   'xbox-missing':t('Не найден совместимый драйвер XInput. Предложите клавиши.','No compatible XInput driver. Offer keys instead.'),
   'xbox-untrusted':t('Версию драйвера XInput подтвердить не удалось.','Unable to verify XInput driver version.'),
   'xbox-unavailable':t('Геймпад XInput не подключился. Проверьте свободные места.','XInput connection failed. Check free controller positions.'),
+  'xbox-disabled':t('Драйвер XInput отключён. Включите его в «Настройки → Геймпады».','The XInput driver is disabled. Turn it back on in Settings → Controllers.'),
   emergency:t('Управление остановлено ведущим.','The host stopped control.'),
   timeout:t('Ответа нет. Для нового хода нужно приглашение.','Timed out. A new invitation is needed.'),
   focus:t('Окно потеряло фокус. Управление остановлено.','Focus changed. Control stopped.'),
@@ -492,6 +493,14 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     }
     if(dialog.hidden)return;
     people(list,isHost,own);
+    const xboxActive=grants.filter(g=>g.mode==='xbox');
+    const xboxBanner=$('playXboxActive');
+    if(xboxBanner){
+      xboxBanner.hidden=!isHost||!xboxActive.length;
+      xboxBanner.textContent=isHost&&xboxActive.length?
+        t('XInput активен: ','XInput active: ')+xboxActive.length+t(' из 4',' of 4')+' · '+
+        xboxActive.map(g=>'P'+g.slot+' — '+person(g.peer)+(Number.isInteger(g.xboxIndex)?' · XInput #'+(g.xboxIndex+1):'')).join(', '):'';
+    }
     const current=$('playCurrent');
     current.hidden=true;
     if(returning&&restoring){
@@ -649,15 +658,19 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     $('playEmpty').hidden=usingTurns||!verified||!selected||!!eligible.length||!!displayed.length;
     const slotIds=new Set(grants.map(g=>g.slot));
     const taken=displayed.length>0;
+    // Several XInput controllers may play at once, each on its own seat;
+    // every other mode still owns the window alone.
+    const xboxTaken=displayed.some(g=>g.mode!=='xbox');
     for(const input of modes){
       const gameOnly=assisting&&input.value==='xbox';
       input.parentElement.hidden=gameOnly;
-      input.disabled=taken||gameOnly;
+      input.disabled=(input.value==='xbox'?xboxTaken:taken)||gameOnly;
     }
     $('playSlot').closest('label').hidden=assisting;
     $('playGrant').classList.toggle('assist-window',assisting);
     const selectedMode=mode();
-    const slots=selectedMode==='xbox'?[2,3,4,1]:Array.from({length:8},(_,i)=>(i+1)%8+1).filter(slot=>!slotIds.has(slot));
+    const slots=selectedMode==='xbox'?[2,3,4,1].filter(slot=>!slotIds.has(slot)):
+      Array.from({length:8},(_,i)=>(i+1)%8+1).filter(slot=>!slotIds.has(slot));
     const choice=recipient.resolve(list);
     const candidate=choice&&!choice.grant?choice:null;
     const entries=eligible.map(p=>[p.channel,person(p.peer)]);
@@ -679,7 +692,8 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     $('playTextRow').hidden=!canType;
     $('playTextRow').querySelector('span').textContent=assisting?t('Разрешить печать до паузы','Allow typing until paused'):
       t('Разрешить печать до паузы в обычных полях Windows и на страницах браузера','Allow typing until paused in supported Windows and web fields');
-    $('playPadHint').textContent=!selectedMode?t('Сначала верните ход у текущего игрока.','Revoke the current turn first.'):
+    $('playPadHint').textContent=!selectedMode?(xboxTaken?t('Сначала верните ход у текущего игрока.','Revoke the current turn first.'):
+        t('Выберите «Геймпад XInput» для ещё одного геймпада или верните текущий ход.','Select XInput controller for another gamepad or revoke the current turn.')):
       canSearch?(searchOptIn.checked?
         t('Друг сможет щёлкнуть по адресной строке Chrome и искать по Enter до паузы. В подсказках может быть ваша история.','Your friend can click the Chrome address bar and search with Enter until you pause. Suggestions may show your history.'):
         t('На странице Enter запускает поиск. Адресная строка закрыта.','Enter runs a search on the page. The address bar is off limits.')):
@@ -935,10 +949,12 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     const s=recipient.resolve(players().filter(p=>!p.grant));
     if(!s||s.channel!==$('playPeer').value||busy||!state.playToken||!mode()||$('playOfferBtn').disabled)return;
     status.textContent='';busy=true;refresh();
+    const chosen=mode();
     const result=await command({op:'offer',token:state.playToken,peer:s.peer,channel:s.channel,request:s.request?.id,
-      slot:Number($('playSlot').value),mode:mode(),...(mode()==='xbox'&&$('playXboxConsent').checked?{confirmXbox:true}:{}),...(!$('playTextRow').hidden&&$('playText').checked?
+      slot:Number($('playSlot').value),mode:chosen,...(chosen==='xbox'&&$('playXboxConsent').checked?{confirmXbox:true}:{}),...(!$('playTextRow').hidden&&$('playText').checked?
         {text:true,...(!searchRow.hidden&&searchOptIn.checked&&chromeToken===state.playToken?{addressBar:true}:{})}:{})});
     if(result!==true)status.textContent=result==='shortcut'?t('Сочетание Ctrl + Shift + F9 занято. Управление не выдано.','Ctrl + Shift + F9 is in use. Control was not granted.'):
+      chosen==='xbox'?t('Нет свободного места XInput или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free XInput slot or the player is unavailable. Check free slots and choose another friend.'):
       t('Участник или место недоступны. Проверьте соединение.','Player or seat unavailable. Check the connection.');
     busy=false;refresh();
   };

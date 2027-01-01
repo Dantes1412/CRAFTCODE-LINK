@@ -25,8 +25,27 @@ class PlaySession {
     this.game=new GameOwnership(this,retire);
     this.turns=new SharedTurns(this);
     this.recovery=new PlayRecovery(this,mayRestore);
-    this.closing=new Set();this.uncertain=false;
+    this.closing=new Set();this.uncertain=false;this.powerLease=null;
     this.peers=new Map();this.target=null;this.sharing=false;this.foreground=true;
+  }
+  // Several XInput grants share one power lease. The service is only told
+  // to release it after the last grant has confirmed its devices are gone.
+  xboxPower(){
+    let lease=this.powerLease;
+    if(!lease)lease=this.powerLease={inner:this.openPower(),refs:0};
+    lease.refs++;
+    let released=false;
+    return {
+      ready:lease.inner.ready,
+      healthy:()=>lease.inner.healthy(),
+      finish:confirmed=>{
+        if(released)return Promise.resolve(true);
+        released=true;
+        if(--lease.refs>0)return Promise.resolve(true);
+        if(this.powerLease===lease)this.powerLease=null;
+        return lease.inner.finish(confirmed);
+      }
+    };
   }
   trackClose(done,signal){
     const checked=Promise.resolve(done).then(value=>value===true,()=>false);
@@ -318,7 +337,16 @@ class PlaySession {
        typeof addressBar!=='boolean'||addressBar&&!text||
        typeof text!=='boolean'||text&&(mode!=='both'||!ep.commands||!ep.ticket))return false;
     if(this.recovery.anyHost())return false;
-    for(const other of this.peers.values())if(other.grant||other.allowed)return false;
+    // Only XInput grants may run side by side; every other mode still owns
+    // the seat alone. Seats (P2..P4) stay unique; Windows picks XInput slots.
+    let xboxGrants=0;
+    for(const other of this.peers.values()){
+      if(other.allowed)return false;
+      if(!other.grant)continue;
+      if(mode!=='xbox'||other.grant.mode!=='xbox'||other.grant.slot===slot)return false;
+      xboxGrants++;
+    }
+    if(mode==='xbox'&&xboxGrants>=4)return false;
     // Both clients must support revocable, untimed invitations. Older peers
     // keep the original deadline. Neither path activates a device on offer.
     const ticket=ep.ticket;
@@ -353,8 +381,8 @@ class PlaySession {
          !target||this.target!==target||!this.sharing)return this.finish(ep,'device');
       if(g.mode==='xbox'&&this.openPower){
         // Only a live, accepted system-pad grant reaches this point.
-        // Retain the power lease across Alt+Tab, never the input device.
-        const power=g.power??=this.openPower();
+        // Retain the shared power lease across Alt+Tab, never the input device.
+        const power=g.power??=this.xboxPower();
         const ready=await power.ready;
         if(g.controller!==controller||ep.grant!==g)return;
         if(!ready||!power.healthy()||this.uncertain||this.game.role(ep)!=='host'||
