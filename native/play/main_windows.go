@@ -286,7 +286,7 @@ func run() string {
 	ready := "ready"
 	switch setup.Mode {
 	case "pointer", "actions", "both":
-		selected := &turn{target: surface, mode: setup.Mode, windowFrame: setup.WindowFrame, text: setup.Text}
+		selected := &turn{target: surface, mode: setup.Mode, windowFrame: setup.WindowFrame, text: setup.Text, realMouse: true}
 		if setup.AddressBar {
 			if !surface.isChrome() {
 				return "unsupported"

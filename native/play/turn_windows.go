@@ -25,6 +25,9 @@ type turn struct {
 	returnKey                      recipient
 	pressed                        [10]recipient
 	deadline, limit                time.Time
+	// realMouse injects mouse movement/buttons as real system input for the
+	// verified foreground target (games that ignore posted coordinates).
+	realMouse bool
 }
 
 var directional = [...]uintptr{0x25, 0x26, 0x27, 0x28, 0x20, 0x0d, 0x24, 0x23}
@@ -48,6 +51,28 @@ func (t *turn) begin(ms time.Duration) {
 }
 
 func (t *turn) emit(to recipient, code, a, b uintptr, releasing bool) delivery {
+	if t.realMouse {
+		switch code {
+		case 0x200, 0x201, 0x202, 0x204, 0x205, 0x20a:
+			up := code == 0x202 || code == 0x205
+			// A release must always reach the system even if the window moved
+			// or lost validity; moves and presses require the verified
+			// foreground target window.
+			if up {
+				if time.Until(t.deadline) < time.Millisecond && t.deadline.Before(t.limit) {
+					t.deadline = t.limit
+				}
+			} else if !to.valid(t.target, releasing) || !t.target.active() {
+				return refused
+			}
+			if handled, ok := realMouseEvent(to, code, a, b); handled {
+				if ok {
+					return delivered
+				}
+				return refused
+			}
+		}
+	}
 	if !to.valid(t.target, releasing) {
 		return refused
 	}

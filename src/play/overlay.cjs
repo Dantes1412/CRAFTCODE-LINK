@@ -270,9 +270,12 @@ function createOverlay(options,watch=watchGame,{electron,probe=availableSeats}={
   return {
     toggle,
     point(peer,x,y,named){
-      if(!peer)return cursor.close();
+      // The guest's real mouse now drives the game cursor, so a second arrow
+      // would duplicate it. Only the optional controller name tag remains.
+      if(!peer||!named)return cursor.close();
       if(!rect||closed||win||opening)return;
-      const name=named?label(lobby.roster()?.names.get(peer)).slice(0,32):'';
+      const name=label(lobby.roster()?.names.get(peer)).slice(0,32);
+      if(!name)return cursor.close();
       cursor.move({x,y,name});
     },
     get pending(){return pending;},

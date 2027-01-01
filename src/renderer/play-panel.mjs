@@ -185,7 +185,16 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       if(!mine){refresh();return;}
     }
     if(!mine||mine.phase==='offered')return;
-    if(!mine.retain||!['view','focus','manual'].includes(reason))return stop(mine,'stop',reason);
+    if(!['view','focus','manual'].includes(reason))return stop(mine,'stop',reason);
+    if(!mine.retain&&mine.phase!=='paused'){
+      // Losing focus (minimizing LINK or switching to another window) should
+      // pause the turn and keep the seat, not revoke it. Ask the session even
+      // when this snapshot has not recorded retain yet; a host without pause
+      // support ends the turn itself, and only then do we stop locally.
+      disarmSurface(true);
+      void command({op:'pause',peer:mine.peer,grant:mine.grant}).then(ok=>{if(ok===false)stop(mine,'stop',reason);});
+      refresh();return;
+    }
     if(reason==='view'&&!manual){
       if(mine.resumable)needFrame=true;
       returnView=!state.controlLost&&!state.pendingHostWatch;

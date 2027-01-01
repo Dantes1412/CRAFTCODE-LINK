@@ -35,7 +35,7 @@ function cursorWindow({BrowserWindow,screen,area}){
   function move(value){
     if(!value||!area())return clear();
     point=value;
-    clearTimeout(timer);timer=setTimeout(clear,1600);timer.unref?.();
+    clearTimeout(timer);timer=setTimeout(clear,2600);timer.unref?.();
     if(win)return paint();
     const current=new BrowserWindow({width:176,height:56,show:false,focusable:false,frame:false,resizable:false,
       minimizable:false,maximizable:false,fullscreenable:false,alwaysOnTop:true,skipTaskbar:true,

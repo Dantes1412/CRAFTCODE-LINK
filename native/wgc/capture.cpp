@@ -340,7 +340,9 @@ struct Session {
     void stream(Direct3D11CaptureFramePool const& pool,GraphicsCaptureSession const& session,
                 Converter& gpu,IDirect3DDevice const& d,auto dims,DirectXPixelFormat format,
                 const std::shared_ptr<handle>& available,const std::shared_ptr<handle>& closed,auto acceptable){
-        // Keep the system's visible capture border and cursor policy.
+        // Keep the system's visible capture border and cursor policy. Games
+        // such as HoMM3 HD draw their cursor through the OS cursor, so it must
+        // stay in the stream; the guest's real SendInput moves that cursor.
         session.StartCapture();
         HANDLE events[]={stop.get(),owner.process.get(),closed->get(),available->get()};
         int64_t next=0; // 100 ns units on the capture clock

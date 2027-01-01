@@ -32,7 +32,7 @@ export function viewHint(media,packet,via=null,now=performance.now()){
 }
 
 export function playView({$,state,t}){
-  const video=$('remoteVideo'),dot=$('playDot'),arrow=dot.querySelector('svg'),name=dot.querySelector('b');
+  const video=$('remoteVideo'),dot=$('playDot'),name=dot.querySelector('b');
   const metrics=[$('playLatency'),$('playMyLatency')];
   let timer,expiry,turn='',last=null;
   function hide(){clearTimeout(timer);dot.hidden=true;name.textContent='';}
@@ -56,13 +56,15 @@ export function playView({$,state,t}){
     const scale=Math.min(w/vw,h/vh);
     const px=video.offsetLeft+(w-vw*scale)/2+(vw*scale-1)*x/65535;
     const py=video.offsetTop+(h-vh*scale)/2+(vh*scale-1)*y/65535;
-    dot.hidden=false;
-    arrow.style.transform='translate('+Math.round(px-2)+'px,'+Math.round(py-2)+'px)';
+    // Only the controller's name tag is drawn; the cursor itself comes from
+    // the game video, so an extra arrow would duplicate it.
     const display=nick<0?'':String(state.peers.find(p=>p.slot===nick)?.name||'').slice(0,32);
+    if(!display)return hide();
     if(name.textContent!==display)name.textContent=display;
-    name.style.left=Math.max(0,Math.min(px+8,dot.clientWidth-name.offsetWidth-2))+'px';
-    name.style.top=Math.max(0,py+48>dot.clientHeight?py-24:py+24)+'px';
-    clearTimeout(timer);timer=setTimeout(hide,1600);
+    dot.hidden=false;
+    name.style.left=Math.max(0,Math.min(px+12,dot.clientWidth-name.offsetWidth-2))+'px';
+    name.style.top=Math.max(0,Math.min(py+14,dot.clientHeight-name.offsetHeight-2))+'px';
+    clearTimeout(timer);timer=setTimeout(hide,2600);
   }
   function status(s){
     const active=s?.peers?.find(p=>p.phase==='active'&&p.grant);

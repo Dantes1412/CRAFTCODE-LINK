@@ -333,7 +333,7 @@
 #playDialog .play-pad-options:not([hidden]){grid-template-columns:minmax(0,1fr) 88px}
 #playDialog #playDiagram{max-width:100%;overflow:hidden}
 #playBar #playStop kbd{font-size:10px}
-#playSurface[data-pointer=true]{cursor:default}
+#playSurface[data-pointer=true]{cursor:none}
 #playSurface[data-pointer=true]::before{content:"";position:absolute;left:var(--click-x);top:var(--click-y);border:2px solid #68ffca;box-shadow:0 0 0 1px #000b;border-radius:50%;width:18px;height:18px;transform:translate(-50%,-50%);opacity:0;pointer-events:none}
 #playSurface[data-pointer=true].pressed::before{opacity:1}
 @media (prefers-reduced-motion:no-preference){#playSurface[data-pointer=true]:not(.pressed)::before{transition:opacity .2s}.room-tabs [role=tab][aria-selected=true]::after{animation:tab-glow .2s ease-out}@keyframes tab-glow{from{transform:scaleX(.45);opacity:.2}}}

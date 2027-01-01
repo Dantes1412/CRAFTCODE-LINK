@@ -101,7 +101,7 @@ Under **Customize** you can create local game profiles, remap a button, tune sti
 
 Check the live controller diagram or the 104/105-key keyboard in **Settings → Stream → Test controls**. **Button layout** in an invitation opens the same local test. Changing the diagram does not remap inputs. Press Esc to return.
 
-For hotseat play, add players in the game and turn on **Take turns** in LINK. Select trusted friends. They can take and return an available turn with **Ctrl + Shift + F8**. Only one guest controls the window at a time. The host and viewers see a second pointer. For simultaneous play, the host can use a controller while the guest uses keys if the game supports that combination. A guest controller can map to the granted keys. Games that require Raw Input may ignore window messages.
+For hotseat play, add players in the game and turn on **Take turns** in LINK. Select trusted friends. They can take and return an available turn with **Ctrl + Shift + F8**. Only one guest controls the window at a time. The guest’s mouse drives the real game cursor; the player’s name next to the cursor can be enabled in Play options. For simultaneous play, the host can use a controller while the guest uses keys if the game supports that combination. A guest controller can map to the granted keys. Games that require Raw Input may ignore window messages.
 
 **XInput controller** requires ViGEmBus 1.21.442.0 x64 already installed on the host. The public release does not install a controller driver. Both parties confirm the invitation. The virtual controller is system-wide. Windows assigns an XInput number independently of LINK seats P1–P8. If unavailable, choose **Use keys**.
 

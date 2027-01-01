@@ -511,7 +511,9 @@ class PlaySession {
     }
     // A guest may accept before the host's ordered capability replies
     // arrive. These replies precede start and cannot grant input.
-    if(m.op==='retain'&&!g.retain&&(g.phase==='offered'||!host&&g.phase==='waiting')){
+    // The capability reply can cross the guest's acceptance. Record it until
+    // input actually starts; the host only echoes after storing retain itself.
+    if(m.op==='retain'&&!g.retain&&(host?['offered','waiting']:['offered','waiting','starting']).includes(g.phase)){
       g.retain=true;
       if(host)this.sendTo(ep,'retain');
       this.notify();return;
