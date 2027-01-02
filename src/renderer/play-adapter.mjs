@@ -38,12 +38,13 @@ const messages={
   error:t('Не удалось выполнить действие. Повторите проверку.','Could not complete the action. Check again.'),
   removed:t('VIIPER удалён из LINK.','VIIPER removed from LINK.'),
   'removed-all':t('Компоненты LINK и usbip-win2 удалены. Если ViGEmBus не нужен другим программам, удалите его в «Приложения Windows».','LINK components and usbip-win2 removed. If no other app needs ViGEmBus, uninstall it in Windows apps.'),
+  'removed-partial':t('Компоненты LINK удалены, но usbip-win2 был отключён, поэтому полное удаление драйвера не подтверждено. Перезагрузите Windows и проверьте компоненты ещё раз.','LINK components were removed, but usbip-win2 was disabled, so full driver removal could not be confirmed. Restart Windows and check the components again.'),
   forced:t('Сначала включите драйвер XInput обратно: принудительное отключение ещё действует.','Turn the XInput driver back on first: force-disable is still active.'),
   apps:t('После изменения драйвера снова проверьте XInput.','Check XInput again after changing the driver.'),
   restart:t('Перезагрузите Windows и снова проверьте XInput.','Restart Windows, then check XInput again.'),
   protected:t('Закройте защищённую игру и повторите проверку.','Close the protected game and check again.'),
   privilege:t('Перезапустите LINK без прав администратора.','Restart LINK without administrator privileges.'),
-  blocked:t('Не удалось проверить совместимость. Закройте игру и повторите проверку.','Could not check compatibility. Close the game and check again.')
+  blocked:t('Не удалось подтвердить состояние драйвера или совместимость. Проверьте ещё раз.','Could not confirm the driver state or compatibility. Check again.')
 };
 const components={
   ready:t('Установлен','Installed'),missing:t('Не установлен','Missing'),
@@ -140,6 +141,11 @@ export function bindPlayAdapter($,api,inCall,platform){
     if(!info){
       const line=document.createElement('p');
       line.textContent=infoPending?t('Проверяем компоненты и версии…','Checking components and versions…'):t('Нет данных о компонентах.','No component data.');
+      infoRows.append(line);return;
+    }
+    if(info.supported===false){
+      const line=document.createElement('p');
+      line.textContent=t('Подробные сведения о компонентах доступны только в LINK Playtest на Windows x64.','Detailed component information is available only in LINK Playtest on Windows x64.');
       infoRows.append(line);return;
     }
     const text=value=>typeof value==='string'&&value.length<=1024?value:'';
@@ -287,7 +293,7 @@ export function bindPlayAdapter($,api,inCall,platform){
     const driverBlocked=usbip==='untrusted';
     const automatic=mode==='automatic',manualBlock=power==='blocked';
     const present=viiper==='ready'||viiper==='untrusted';
-    const canChange=available&&['missing','untrusted','ready','removed','removed-all','cancelled','download','setup'].includes(state);
+    const canChange=available&&['missing','untrusted','ready','removed','removed-all','removed-partial','cancelled','download','setup'].includes(state);
     const canSetup=canChange&&!manualBlock&&(usbip==='ready'||usbip==='missing')&&(usbip!=='ready'||viiper!=='ready');
     const showMode=available&&(automatic||result.mode==='compatible'||power!==undefined);
     const canAutomate=mode==='compatible'&&power==='enabled'&&viiper==='ready'&&usbip==='ready'&&['ready','cancelled'].includes(state);
@@ -324,7 +330,7 @@ export function bindPlayAdapter($,api,inCall,platform){
       const locked=action!=='check'&&(lastCall||lan);
       const modeLocked=action==='automatic'?!canAutomate:
         action==='compatible'?(!automatic||!canChange):
-        action==='removeDriver'&&(driverState==='forced'||driverState==='disabled');
+        action==='removeDriver'&&driverState==='forced';
       button.disabled=!available||locked||modeLocked;
       // Preserve keyboard focus while the native consent dialog is open.
       button.setAttribute('aria-disabled',String(button.disabled||!!pending));

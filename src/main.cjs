@@ -406,17 +406,19 @@ function registerIPC() {
       }
     }catch{} // Missing or read-only kit: Controllers stays available manually.
   }
+  const controllerEnabled=()=>isolatedPlaytest&&process.platform==='win32'&&process.arch==='x64'&&!quitting&&trustedContents(mainWindow?.webContents);
+  const controllerAvailable=()=>!currentRoom&&!roomTransition&&!play?.releasing()&&!direct?.gameRoom&&!direct?.updateBlocker()&&!updates?.launching&&!play?.snapshot()?.peers.some(p=>p.grant);
   controllerSetup=require('./play/adapter-control.cjs').adapterControl({
     power:power?.powerMode,kit:gamepadKit,
-    enabled:()=>isolatedPlaytest&&process.platform==='win32'&&process.arch==='x64'&&!quitting&&trustedContents(mainWindow?.webContents),
+    enabled:controllerEnabled,
     focused:()=>mainWindow?.isFocused()&&mainWindow.isVisible()&&!mainWindow.isMinimized(),
-    available:()=>!currentRoom&&!roomTransition&&!play?.releasing()&&!direct?.gameRoom&&!direct?.updateBlocker()&&!updates?.launching&&!play?.snapshot()?.peers.some(p=>p.grant),
+    available:controllerAvailable,
     online:()=>direct?.allowsPublicLookup()===true,english:()=>uiLanguage.current==='en',
     confirm:async options=>(await dialog.showMessageBox(mainWindow,options)).response===1,
     notify:sendEvent,openExternal:url=>shell.openExternal(url)
   });
   handle('play-adapter',action=>controllerSetup.run(action));
-  handle('play-adapter-info',()=>require('./play/adapter-setup.cjs').adapterInfo({appVersion:app.getVersion()}));
+  handle('play-adapter-info',()=>require('./play/adapter-setup.cjs').adapterInfo({appVersion:app.getVersion(),enabled:controllerEnabled()}));
   // Local, explicitly confirmed switch of the reviewed XInput drivers. One
   // action stops every active grant first, then asks the pinned elevated
   // component; success is reported only after the state is re-read.
@@ -441,7 +443,12 @@ function registerIPC() {
   // The local XInput preference stays off by default. Turning it off never
   // drops active virtual controllers; the owner revokes them first.
   const xinputSetup=require('./play/xbox.cjs').xinputControl({store:xinputSetting,
-    active:()=>!!(play?.snapshot?.()?.peers||[]).some(p=>p.grant&&p.mode==='xbox')||!!play?.releasing?.()});
+    active:()=>{
+      const snapshot=play?.snapshot?.();
+      return !!(snapshot?.peers||[]).some(p=>p.grant&&p.mode==='xbox')||
+        !!(snapshot?.recovering||[]).some(r=>r.role==='host'&&r.active&&r.mode==='xbox')||
+        !!play?.releasing?.();
+    }});
   handle('play-xinput',raw=>{
     const reply=xinputSetup.run(raw);
     if(reply.state==='ok'&&raw?.op==='set'){

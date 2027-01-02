@@ -155,38 +155,53 @@ async function runInstaller(file,signal,execute){
 
 // Uninstalls only the reviewed usbip-win2 package through its own signed
 // uninstaller and the same elevated PowerShell/UAC path as the installer.
+// The uninstaller path comes only from HKLM, must stay inside Program Files
+// and is kept open read-only across ShellExecute so it cannot be swapped.
 const uninstallerCommand=String.raw`
 $ErrorActionPreference='Stop'
 $env:PSModulePath=$PSHOME+'\Modules'
 $key='Microsoft\Windows\CurrentVersion\Uninstall\{199505b0-b93d-4521-a8c7-897818e0205a}_is1'
 $entry=$null
-foreach($hive in 'HKLM:\','HKCU:\'){
-  foreach($prefix in 'SOFTWARE\','SOFTWARE\WOW6432Node\'){
-    $path=$hive+$prefix+$key
-    if(Test-Path -LiteralPath $path){ $entry=Get-ItemProperty -LiteralPath $path; break }
-  }
-  if($entry){ break }
+foreach($prefix in 'SOFTWARE\','SOFTWARE\WOW6432Node\'){
+  $path='HKLM:\'+$prefix+$key
+  if(Test-Path -LiteralPath $path){ $entry=Get-ItemProperty -LiteralPath $path; break }
 }
 if(-not $entry){ exit 25 }
 $raw=[string]$entry.UninstallString
 if($raw -match '^\s*"([^"]+)"'){ $exe=$Matches[1] } else { $exe=($raw -split '\s+')[0] }
-if(-not $exe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)){ exit 21 }
-$signature=Get-AuthenticodeSignature -LiteralPath $exe
-if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne '${releases.usbip.signer}'){ exit 21 }
-try {
-  $wizard=Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/NORESTART' -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -Verb RunAs -WindowStyle Normal -PassThru
-  $wizard.WaitForExit()
-  if($wizard.ExitCode -eq 3010){ exit 22 }
-  if($wizard.ExitCode -in 2,5,1223){ exit 23 }
-  if($wizard.ExitCode -ne 0){ exit 24 }
-} catch {
-  $e=$_.Exception
-  while($e){
-    if($e.NativeErrorCode -eq 1223 -or ($e.HResult -band 65535) -eq 1223){ exit 23 }
-    $e=$e.InnerException
-  }
-  exit 24
+if(-not $exe){ exit 21 }
+try { $full=[IO.Path]::GetFullPath($exe) } catch { exit 21 }
+$allowed=$false
+foreach($name in 'ProgramFiles','ProgramFiles(x86)'){
+  $root=[Environment]::GetEnvironmentVariable($name)
+  if(-not $root){ continue }
+  try { $root=[IO.Path]::GetFullPath($root).TrimEnd('\') } catch { continue }
+  if($root -and $full.Length -gt $root.Length+1 -and $full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){ $allowed=$true; break }
 }
+if(-not $allowed){ exit 21 }
+if(-not (Test-Path -LiteralPath $full -PathType Leaf)){ exit 21 }
+$item=Get-Item -LiteralPath $full -Force
+if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){ exit 21 }
+$binary=[IO.File]::Open($full,'Open','Read','Read')
+try {
+  if(-not (Test-Path -LiteralPath $full -PathType Leaf)){ exit 21 }
+  $signature=Get-AuthenticodeSignature -LiteralPath $full
+  if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne '${releases.usbip.signer}'){ exit 21 }
+  try {
+    $wizard=Start-Process -FilePath $full -ArgumentList '/VERYSILENT','/NORESTART' -WorkingDirectory ([IO.Path]::GetDirectoryName($full)) -Verb RunAs -WindowStyle Normal -PassThru
+    $wizard.WaitForExit()
+    if($wizard.ExitCode -eq 3010){ exit 22 }
+    if($wizard.ExitCode -in 2,5,1223){ exit 23 }
+    if($wizard.ExitCode -ne 0){ exit 24 }
+  } catch {
+    $e=$_.Exception
+    while($e){
+      if($e.NativeErrorCode -eq 1223 -or ($e.HResult -band 65535) -eq 1223){ exit 23 }
+      $e=$e.InnerException
+    }
+    exit 24
+  }
+} finally { $binary.Dispose() }
 exit 0
 `;
 async function runUninstaller(signal,execute){
@@ -282,14 +297,16 @@ const ADAPTER_VERSIONS=Object.freeze({viiper:'0.10.3',usbip:'0.9.8.1'});
 const DRIVER_STATES=new Set(['enabled','disabled','forced','absent','blocked']);
 // Read-only diagnostics for Settings → Controllers. Uses only the fixed
 // helper flags and fixed component paths. Never runs installers or changes.
-async function adapterInfo({appVersion='',local=process.env.LOCALAPPDATA,catalog=releases,execute=execFile,available=supported}={}){
+async function adapterInfo({appVersion='',local=process.env.LOCALAPPDATA,catalog=releases,execute=execFile,available=supported,enabled=true}={}){
+  const versions={link:typeof appVersion==='string'?appVersion:'',viiper:ADAPTER_VERSIONS.viiper,usbip:ADAPTER_VERSIONS.usbip};
+  // Outside the isolated Playtest gate (or on an unsupported platform) do not
+  // disclose absolute local paths or run native probes.
+  if(enabled!==true||!available())return {supported:false,state:'unsupported',backend:'none',viiper:'unknown',usbip:'unknown',driver:'unsupported',power:null,xbox:null,versions};
   const helper=path.resolve(__dirname,'../../bin/link-play.exe');
   const dir=typeof local==='string'&&path.isAbsolute(local)&&!/^[\\/]{2}/.test(local)?
     path.join(local,'CRAFTCODE LINK Playtest','Play','VIIPER'):null;
   const viiperPath=dir?path.join(dir,'viiper.exe'):'';
   const paths={viiper:viiperPath,linkPlay:helper};
-  const versions={link:typeof appVersion==='string'?appVersion:'',viiper:ADAPTER_VERSIONS.viiper,usbip:ADAPTER_VERSIONS.usbip};
-  if(!available())return {state:'unsupported',backend:'none',viiper:'unknown',usbip:'unknown',driver:'unsupported',power:null,xbox:null,paths,versions};
   const signal=new AbortController().signal;
   const flag=async name=>{
     try{
@@ -314,7 +331,8 @@ async function adapterInfo({appVersion='',local=process.env.LOCALAPPDATA,catalog
   const checkXboxState=async()=>{
     const value=await flag('--adapter-check');
     if(['protected','blocked','privilege','xbox-disabled'].includes(value))return {state:value};
-    const match=/^xbox-ready (1[0-5]|[0-9])$/.exec(value);
+    const match=/^xbox-ready (1[0-5]|[0-9])(?: (clean|busy))?$/.exec(value);
+    if(match&&match[2]==='clean'&&Number(match[1])!==15)return {state:'unavailable'};
     return match?{state:'ready',free:Number(match[1])}:{state:'unavailable'};
   };
   const [viiperRaw,usbip,driver,power,xbox]=await Promise.all([
@@ -323,7 +341,7 @@ async function adapterInfo({appVersion='',local=process.env.LOCALAPPDATA,catalog
   ]);
   const viiper=viiperRaw;
   const backend=viiper==='ready'?'viiper':xbox?.state==='ready'?'vigembus':'none';
-  return {state:overall({viiper,usbip}),backend,viiper,usbip,driver,power,xbox,paths,versions};
+  return {supported:true,state:overall({viiper,usbip}),backend,viiper,usbip,driver,power,xbox,paths,versions};
 }
 
 // Dependencies are supplied by the main process only. The IPC caller can
@@ -366,33 +384,47 @@ function adapterSetup({openExternal,allowInstall,progress,kit}={},{
       if(action==='remove-driver'){
         // The forced marker blocks XInput until ForceOn; do not remove the
         // shared driver while that local decision is still in effect.
-        let driverState='unsupported';
+        let driverState='unknown';
         try{
           const {stdout}=await execute(path.resolve(__dirname,'../../bin/link-play.exe'),['--driver-state'],{
             signal,shell:false,windowsHide:true,timeout:8500,maxBuffer:32
           });
-          if(DRIVER_STATES.has(String(stdout).trim()))driverState=String(stdout).trim();
+          const value=String(stdout).trim();
+          if(DRIVER_STATES.has(value))driverState=value;
         }catch{}
         if(driverState==='forced')return result('forced');
+        // Fail closed: an unknown/timeout/unsupported driver or usbip state
+        // must never be treated as permission to remove shared components.
+        if(!['enabled','disabled','absent'].includes(driverState))return result('blocked');
         if(status.usbip==='untrusted'||status.viiper==='untrusted')return result('untrusted');
+        if(status.usbip==='unknown'||status.viiper==='unknown')return result('error');
+        const partial=status.usbip==='disabled';
         if(await replaceable(file)){
           signal.throwIfAborted();
           await fs.unlink(file);
         }
-        status.viiper='missing';
+        status.viiper=await localState(file,catalog.viiper,signal);
+        if(status.viiper!=='missing')return result(status.viiper==='untrusted'?'untrusted':'setup');
         await removeLeftovers(dir,cache,catalog,signal);
         await cleanupPartials(cache);
         await removeEmpty(cache);await removeEmpty(dir);await removeEmpty(path.dirname(dir));
-        let restart=false;
-        if(status.usbip==='ready'){
+        let restart=false,uninstalled=false;
+        if(status.usbip==='ready'||status.usbip==='disabled'){
           signal.throwIfAborted();
           const outcome=await runUninstaller(signal,execute);
           if(outcome==='untrusted'||outcome==='cancelled')return result(outcome);
           if(outcome!=='ready'&&outcome!=='missing'&&outcome!=='restart')return result('setup');
           restart=outcome==='restart';
+          uninstalled=true;
           status.usbip=await check();
         }
-        return result(restart?'restart':'removed-all');
+        if(restart)return result('restart');
+        if(uninstalled&&status.usbip!=='missing'){
+          if(status.usbip==='untrusted')return result('untrusted');
+          return result(status.usbip==='unknown'?'error':'setup');
+        }
+        if(partial)return result('removed-partial');
+        return result('removed-all');
       }
       if(status.usbip==='untrusted'||status.viiper==='untrusted'&&action!=='repair')return result('untrusted');
       if(status.viiper==='unknown'||status.usbip==='unknown')return result('error');

@@ -16,7 +16,7 @@ func TestViiperProbeNeverStartsServer(t *testing.T) {
 		start: func(func() bool) (*viiperSession, bool) { t.Fatal("started server"); return nil, false },
 		scan:  func() (uint8, bool) { return 11, true },
 	}
-	if status := xboxCheck(func() (xboxBus, string) { return b, "" }); status != "xbox-ready 11" || !b.closed {
+	if status := xboxCheck(func() (xboxBus, string) { return b, "" }); status != "xbox-ready 11 busy" || !b.closed {
 		t.Fatal(status)
 	}
 	if ok, _ := b.plug(1, func() bool { return true }); ok {

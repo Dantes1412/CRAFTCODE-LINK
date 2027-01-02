@@ -34,7 +34,7 @@ class PlayRecovery{
   occupied(slot){return [...this.saved].some(r=>r.allowed&&r.role==='host'&&r.slot===slot);}
   anyHost(){return [...this.saved].some(r=>r.role==='host');}
   snapshot(){
-    return [...this.saved].map(({peer,role,slot,active,allowed,last:prior,pairId})=>({peer,role,slot,active,allowed,prior,...(pairId&&{direct:true})}));
+    return [...this.saved].map(({peer,role,slot,mode,active,allowed,last:prior,pairId})=>({peer,role,slot,mode:mode||'',active,allowed,prior,...(pairId&&{direct:true})}));
   }
   cancel(peer,prior){
     for(const entry of this.saved)if(entry.peer===peer&&entry.last===prior){
@@ -93,7 +93,11 @@ class PlayRecovery{
     const match=r&&r.prior===m.prior&&!ep.grant&&(!host||s.target===r.target)&&
       (!r.active||![...s.peers.values()].some(p=>p.grant))&&
       (host||r.active===!!m.grant);
-    if(match){
+    // An active XInput grant must not survive a rejoin when the local
+    // preference was turned off. The saved entry is already discarded above.
+    const blocked=match&&r.active&&r.mode==='xbox'&&!s.xinputAllowed();
+    const restored=match&&!blocked;
+    if(restored){
       if(r.allowed){
         ep.returnedFrom={peer:r.peer,prior:r.last};
         ep.allowed=true;ep.turnSlot=r.slot;ep.turnDecision=r.active?undefined:r.prior;
@@ -106,13 +110,16 @@ class PlayRecovery{
       }
     }
     if(host){
-      const packet=encode('resumeAck',match&&r.active?ep.grant.id:undefined,{ticket:m.ticket,prior:match?r.prior:''});
+      const packet=encode('resumeAck',restored&&r.active?ep.grant.id:undefined,{ticket:m.ticket,prior:match?r.prior:''});
       if(!s.send(ep.peer,ep.channel,packet,false))return s.drop(ep.peer,ep.channel);
-    }else if(!match&&m.grant){
-      // A local cancellation can cross a resume response in flight.
+    }else if(!restored&&m.grant){
+      // A local cancellation or policy refusal can cross a resume response.
       s.send(ep.peer,ep.channel,encode('stop',m.grant),false);
     }
-    s.notify(!host&&r?.active&&!match?'disconnected':'');
+    let reason='';
+    if(blocked)reason='xbox-disabled';
+    else if(!host&&r?.active&&!match)reason=r.mode==='xbox'&&m.prior?'xbox-disabled':'disconnected';
+    s.notify(reason);
   }
 }
 module.exports={PlayRecovery,REJOIN};

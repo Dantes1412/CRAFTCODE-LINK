@@ -75,7 +75,13 @@ func xboxCheck(open func() (xboxBus, string)) string {
 	if !b.close() || !ok || free > 15 {
 		return xboxUnavailable
 	}
-	return fmt.Sprintf("xbox-ready %d", free)
+	// Only all four positions free proves no stuck LINK or other XInput
+	// controller remains. Keep the explicit token so older hosts fail closed.
+	state := "busy"
+	if free == 15 {
+		state = "clean"
+	}
+	return fmt.Sprintf("xbox-ready %d %s", free, state)
 }
 
 type xboxController struct {

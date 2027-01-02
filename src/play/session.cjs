@@ -30,13 +30,17 @@ function helperPids(device){
 // A fresh endpoint object belongs to one pair of authenticated RTC channels.
 // Grants never migrate to another connection, even with the same profile.
 class PlaySession {
-  constructor({route,send,changed,open,openPower,retire,delivery,pointer,mayRestore,rumble=null,now=()=>performance.now(),uuid=randomUUID,focused=()=>true,alive=alivePid,watchMs=2000}){
-    Object.assign(this,{route,send,changed,open,openPower,now,uuid,focused,delivery,pointer,rumble,alive,watchMs});
+  constructor({route,send,changed,open,openPower,retire,delivery,pointer,mayRestore,rumble=null,now=()=>performance.now(),uuid=randomUUID,focused=()=>true,alive=alivePid,watchMs=2000,xinputEnabled=()=>true}){
+    Object.assign(this,{route,send,changed,open,openPower,now,uuid,focused,delivery,pointer,rumble,alive,watchMs,xinputEnabled});
     this.game=new GameOwnership(this,retire);
     this.turns=new SharedTurns(this);
     this.recovery=new PlayRecovery(this,mayRestore);
-    this.closing=new Set();this.uncertain=false;this.powerLease=null;this.lastHelperWatch=null;
+    this.closing=new Set();this.uncertain=false;this.uncertainSource=null;this.powerLease=null;this.lastHelperWatch=null;
     this.peers=new Map();this.target=null;this.sharing=false;this.foreground=true;
+  }
+  // Local XInput capability. Any unexpected getter failure keeps it off.
+  xinputAllowed(){
+    try{return this.xinputEnabled()===true;}catch{return false;}
   }
   // Several XInput grants share one power lease. The service is only told
   // to release it after the last grant has confirmed its devices are gone.
@@ -61,7 +65,16 @@ class PlaySession {
   // live. A helper that failed before that receipt never received input, so a
   // failed startup must not poison every later invitation as "uncertain".
   // A device that was live and did not confirm its release stays uncertain.
-  trackClose(done,signal,proof=null){
+  // Remember which kind of grant poisoned the release state. Only a clean
+  // XInput probe may clear an XInput failure; every other source stays blocked
+  // until LINK is restarted.
+  markUncertain(source='blocked'){
+    const next=typeof source==='string'&&source?source:'blocked';
+    if(!this.uncertain)this.uncertainSource=next;
+    else if(this.uncertainSource!=='xbox'||next!=='xbox')this.uncertainSource='blocked';
+    this.uncertain=true;
+  }
+  trackClose(done,signal,proof=null,source=null){
     const checked=Promise.resolve(done).then(value=>value===true,()=>false);
     // Do not wait on a different player's live device, only on devices
     // whose input has already been revoked and whose helpers are exiting.
@@ -74,7 +87,7 @@ class PlaySession {
       if(ok)return;
       if(proof)proof.failed=true;
       if(proof&&!proof.verified){this.notify('device');return;}
-      this.uncertain=true;this.stopAll('device');this.notify('device');
+      this.markUncertain(source);this.stopAll('device');this.notify('device');
     });
   }
   // Only wait on revoked helpers. Their own watchdogs bound this wait.
@@ -167,39 +180,58 @@ class PlaySession {
     g.rumbleOn=false;
     if(ep.grant===g)this.sendTo(ep,'rumble',{lo:0,hi:0});
   }
+  rumbleSame(value,lo,hi){
+    return !!value&&value[0]===lo&&value[1]===hi;
+  }
+  // Shared by host feedback and guest renderer delivery: dedupe equal values,
+  // coalesce changes inside 34 ms (>= ~30 Hz per grant) and pass a zero value
+  // immediately so a stop never waits for the throttle window.
+  throttleRumble(g,key,lo,hi,deliver,valid){
+    const sentKey=key+'Sent',atKey=key+'At',pendingKey=key+'Pending',timerKey=key+'Timer';
+    if(this.rumbleSame(g[sentKey],lo,hi)){g[pendingKey]=null;return;}
+    if(this.rumbleSame(g[pendingKey],lo,hi))return;
+    const now=this.now(),last=g[atKey];
+    if((lo===0&&hi===0)||last===undefined||now-last>=34){
+      if(g[timerKey]){clearTimeout(g[timerKey]);g[timerKey]=null;}
+      g[pendingKey]=null;
+      this.deliverRumble(g,key,lo,hi,deliver);
+      return;
+    }
+    g[pendingKey]=[lo,hi];
+    if(!g[timerKey]){
+      const timer=setTimeout(()=>{
+        if(g[timerKey]!==timer)return;
+        g[timerKey]=null;
+        const next=g[pendingKey];g[pendingKey]=null;
+        if(!next||!valid())return;
+        this.deliverRumble(g,key,next[0],next[1],deliver);
+      },Math.max(1,34-(now-last)));
+      timer.unref?.();
+      g[timerKey]=timer;
+    }
+  }
+  deliverRumble(g,key,lo,hi,deliver){
+    g[key+'Sent']=[lo,hi];
+    g[key+'At']=this.now();
+    g[key+'On']=lo!==0||hi!==0;
+    deliver(lo,hi);
+  }
   sendRumble(ep,g,lo,hi){
-    if(g.rumbleSent&&g.rumbleSent[0]===lo&&g.rumbleSent[1]===hi)return;
-    g.rumbleSent=[lo,hi];
-    g.rumbleAt=this.now();
-    g.rumbleOn=lo!==0||hi!==0;
-    if(!this.sendTo(ep,'rumble',{lo,hi}))this.finish(ep,'disconnected');
+    if(this.rumbleSame(g.rumbleSent,lo,hi))return;
+    this.deliverRumble(g,'rumble',lo,hi,()=>{
+      if(!this.sendTo(ep,'rumble',{lo,hi}))this.finish(ep,'disconnected');
+    });
   }
   hostRumble(ep,g,lo,hi){
     if(this.game.role(ep)!=='host'||ep.grant!==g||g.phase!=='active'||
        !Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||hi<0||lo>65535||hi>65535)return;
-    if(g.rumbleSent&&g.rumbleSent[0]===lo&&g.rumbleSent[1]===hi){g.rumblePending=null;return;}
-    if(g.rumblePending&&g.rumblePending[0]===lo&&g.rumblePending[1]===hi)return;
-    const now=this.now(),last=g.rumbleAt;
-    if((lo===0&&hi===0)||last===undefined||now-last>=34){
-      if(g.rumbleTimer){clearTimeout(g.rumbleTimer);g.rumbleTimer=null;}
-      g.rumblePending=null;
-      this.sendRumble(ep,g,lo,hi);
-      return;
-    }
-    g.rumblePending=[lo,hi];
-    if(!g.rumbleTimer){
-      const timer=setTimeout(()=>{
-        if(g.rumbleTimer!==timer)return;
-        g.rumbleTimer=null;
-        const next=g.rumblePending;g.rumblePending=null;
-        if(!next||ep.grant!==g||g.phase!=='active')return;
-        this.sendRumble(ep,g,next[0],next[1]);
-      },Math.max(1,34-(now-last)));
-      timer.unref?.();
-      g.rumbleTimer=timer;
-    }
+    this.throttleRumble(g,'rumble',lo,hi,(lo,hi)=>{
+      if(!this.sendTo(ep,'rumble',{lo,hi}))this.finish(ep,'disconnected');
+    },()=>ep.grant===g&&g.phase==='active');
   }
   clearLocalRumble(g){
+    if(g.guestTimer){clearTimeout(g.guestTimer);g.guestTimer=null;}
+    g.guestPending=null;g.guestOn=false;g.guestSent=null;g.guestAt=undefined;
     if(!g.localRumble)return;
     g.localRumble=false;
     try{this.rumble?.(g.id,0,0);}catch{}
@@ -405,7 +437,7 @@ class PlaySession {
   offer(peer,channel,mode,slot,request,text=false,xbox=false,addressBar=false,probed=false){
     const ep=this.peers.get(peer);
     const freshXbox=probed===true&&mode==='xbox'&&xbox===true&&!this.closing.size&&![...this.peers.values()].some(e=>e.grant);
-    if(this.uncertain&&!freshXbox)return false;
+    if(this.uncertain&&!(freshXbox&&this.uncertainSource==='xbox'))return false;
     if(!ep||ep.channel!==channel||!this.current(ep)||this.game.role(ep)!=='host'||!this.target||!this.sharing||
        (mode==='xbox')!==xbox||xbox&&(!ep.xbox||!ep.ticket)||this.needsTicket(ep)||!grantable(mode,slot)||ep.grant||request!==ep.request?.id||
        typeof addressBar!=='boolean'||addressBar&&!text||
@@ -421,9 +453,12 @@ class PlaySession {
       xboxGrants++;
     }
     if(mode==='xbox'&&xboxGrants>=4)return false;
-    // A fresh successful xbox-ready probe is the only reset for a poisoned
-    // release state. No grant or pending stop existed above when it was used.
-    if(this.uncertain){if(!freshXbox)return false;this.uncertain=false;}
+    // A fresh clean XInput probe (all four slots free) is the only reset for
+    // an XInput release failure. Other modes and old helpers fail closed.
+    if(this.uncertain){
+      if(this.uncertainSource!=='xbox'||!freshXbox)return false;
+      this.uncertain=false;this.uncertainSource=null;
+    }
     // Both clients must support revocable, untimed invitations. Older peers
     // keep the original deadline. Neither path activates a device on offer.
     const ticket=ep.ticket;
@@ -441,6 +476,7 @@ class PlaySession {
     this.notify();return true;
   }
   async prepare(ep,g){
+    if(g.mode==='xbox'&&!this.xinputAllowed())return this.finish(ep,'xbox-disabled');
     g.phase='waiting';g.cause='';g.until=this.now()+openingTime(g);
     if(g.retain&&(!this.sharing||!this.foreground))return this.hold(ep);
     const controller=g.controller=new AbortController();
@@ -467,7 +503,7 @@ class PlaySession {
            !this.current(ep)||this.now()>=g.until||target!==this.target||
            !this.sharing||!this.foreground)return this.finish(ep,'xbox-unavailable');
       }
-      device=await this.open({trackClose:p=>this.trackClose(p,controller.signal,proof),target,mode:g.mode,slot:g.slot,signal:controller.signal,
+      device=await this.open({trackClose:p=>this.trackClose(p,controller.signal,proof,g.mode),target,mode:g.mode,slot:g.slot,signal:controller.signal,
         ...(g.mode==='xbox'&&{xbox:true,rumble:(lo,hi)=>{
           if(ep.grant!==g||g.controller!==controller||g.phase!=='active')return;
           this.hostRumble(ep,g,lo,hi);
@@ -491,7 +527,7 @@ class PlaySession {
       // release must keep the session blocked until it is proven clean.
       if(device)proof.verified=true;
       if(proof.failed&&proof.verified){
-        this.uncertain=true;device?.close();
+        this.markUncertain(g.mode);device?.close();
         if(ep.grant===g)this.finish(ep,'device');
         this.notify('device');return;
       }
@@ -719,9 +755,11 @@ class PlaySession {
       return;
     }
     if(m.op==='rumble'){
-      if(!['starting','active'].includes(g.phase)||!this.focused()||!this.current(ep))return;
-      g.localRumble=m.lo!==0||m.hi!==0;
-      try{this.rumble?.(g.id,m.lo,m.hi);}catch{}
+      if(g.mode!=='xbox'||!['starting','active'].includes(g.phase)||!this.focused()||!this.current(ep))return;
+      this.throttleRumble(g,'guest',m.lo,m.hi,(lo,hi)=>{
+        g.localRumble=lo!==0||hi!==0;
+        try{this.rumble?.(g.id,lo,hi);}catch{}
+      },()=>ep.grant===g&&['starting','active'].includes(g.phase)&&this.focused()&&this.current(ep));
       return;
     }
     if(m.op==='textStatus'&&g.text&&g.phase==='active'&&m.round===(g.round||0)&&!!g.textBlocked!==m.blocked){

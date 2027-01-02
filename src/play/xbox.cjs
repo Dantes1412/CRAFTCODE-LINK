@@ -49,8 +49,9 @@ function checkXbox(target,signal,launch=spawn,options={}){
     child.once('close',code=>{
       if(code!==0)return cancel();
       const line=text.replace(/\r?\n$/,'');
-      const match=/^xbox-ready (1[0-5]|[0-9])$/.exec(line);
-      end(match?{state:'ready',free:Number(match[1])}:failed.has(line)?{state:line}:null);
+      const match=/^xbox-ready (1[0-5]|[0-9])(?: (clean|busy))?$/.exec(line);
+      if(match&&match[2]==='clean'&&Number(match[1])!==15)return end(null);
+      end(match?{state:'ready',free:Number(match[1]),...(match[2]==='clean'&&{clean:true})}:failed.has(line)?{state:line}:null);
     });
     signal.addEventListener('abort',cancel,{once:true});
     const {window,process,thread,started}=target;
@@ -92,6 +93,12 @@ function xboxPanel({check=checkXbox,now,valid,enabled=()=>true,gate}){
   return {probe,reset,canOffer(target,token){
     return allowed()&&open()&&valid(target,token)&&last?.target===target&&last.token===token&&
       now()-last.at<60000&&last.result.state==='ready'&&Number.isInteger(last.result.free)&&last.result.free>0&&last.result.free<=15;
+  },canReset(target,token){
+    // Only a new helper that explicitly attests all four XInput slots are
+    // empty may clear an uncertain XInput release. Old binaries omit the
+    // token; Linux/other checks never set it.
+    return allowed()&&open()&&valid(target,token)&&last?.target===target&&last.token===token&&
+      now()-last.at<60000&&last.result.state==='ready'&&last.result.free===15&&last.result.clean===true;
   }};
 }
 

@@ -11,7 +11,8 @@ async function nativeCheck(full=false){
   if(['protected','blocked','privilege'].includes(result))return {state:result};
   if(!full)return {state:result==='ok'?'ok':'blocked'};
   if(result==='xbox-disabled')return {state:'disabled'};
-  const match=/^xbox-ready (1[0-5]|[0-9])$/.exec(result);
+  const match=/^xbox-ready (1[0-5]|[0-9])(?: (clean|busy))?$/.exec(result);
+  if(match&&match[2]==='clean'&&Number(match[1])!==15)return {state:'untrusted'};
   return match?{state:'ready',free:Number(match[1])}:{state:'untrusted'};
 }
 
@@ -90,10 +91,11 @@ function adapterControl({enabled,focused,available,online,confirm,english,notify
       }
       if(!live(task))return {state:'cancelled'};
       if(action==='remove-driver'){
-        let current='unsupported';
+        let current='unknown';
         try{current=await driverState();}catch{}
         if(!live(task))return {state:'cancelled'};
         if(current==='forced')return {state:'forced'};
+        if(!['enabled','disabled','absent'].includes(current))return {state:'blocked'};
       }
       if(power&&(mode||action==='remove'||action==='remove-driver')){
         const before=await power('check');

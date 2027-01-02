@@ -27,7 +27,8 @@ async function fixture(t,overrides={},withKit=false){
     await fs.mkdir(kit,{recursive:true});
     for(const [name,bytes] of [[catalog.viiper.name,viiper],[catalog.usbip.name,usbip]])await fs.writeFile(path.join(kit,name),bytes);
   }
-  const state={local,dir,file,kit,driver:'missing',exit:0,allowed:true,os:[],requests:[],progress:[],opened:[]};
+  const state={local,dir,file,kit,driver:'missing',driverState:'enabled',afterUninstall:'missing',uninstallExit:0,
+    exit:0,allowed:true,os:[],requests:[],progress:[],opened:[],uninstallScripts:[]};
   const manager=adapterSetup({
     kit,
     openExternal:async page=>{state.opened.push(page);},
@@ -38,10 +39,20 @@ async function fixture(t,overrides={},withKit=false){
     async execute(exe,args,opts){
       state.os.push({exe,args,windowsHide:opts.windowsHide,shell:opts.shell});
       if(args[0]==='--usbip-check')return {stdout:state.driver+'\r\n'};
-      state.installer=opts.env.LINK_USBIP_INSTALLER;
-      state.image=await fs.readFile(state.installer);
-      if(state.exit)throw Object.assign(Error('mock'),{code:state.exit});
-      state.driver='ready';
+      if(args[0]==='--driver-state'){
+        if(state.driverState==='timeout')throw Object.assign(Error('mock timeout'),{code:'ETIMEDOUT'});
+        return {stdout:state.driverState+'\r\n'};
+      }
+      if(opts?.env?.LINK_USBIP_INSTALLER){
+        state.installer=opts.env.LINK_USBIP_INSTALLER;
+        state.image=await fs.readFile(state.installer);
+        if(state.exit)throw Object.assign(Error('mock'),{code:state.exit});
+        state.driver='ready';
+        return {stdout:''};
+      }
+      state.uninstallScripts.push(args.at(-1));
+      if(state.uninstallExit)throw Object.assign(Error('mock'),{code:state.uninstallExit});
+      state.driver=state.afterUninstall;
       return {stdout:''};
     },
     async fetcher(url,opts){
@@ -302,6 +313,60 @@ test('only explicit removal clears stale launch credentials and verified stages,
   assert.deepEqual(await fs.readdir(stage),['keep.txt']);
   assert.equal(await fs.readFile(key('456'),'utf8'),'not a key');
   for(const id of ['other','789','321'])assert.equal(await fs.readFile(key(id),'utf8'),secret);
+});
+
+test('remove-driver fails closed on unknown state and reports partial removal when usbip was disabled',async t=>{
+  // Unconfirmed driver state blocks before touching files or the uninstaller.
+  const blocked=await fixture(t);
+  blocked.driver='ready';blocked.driverState='unknown';
+  await fs.mkdir(blocked.dir,{recursive:true});await fs.writeFile(blocked.file,viiper);
+  const blockedResult=await blocked.run('remove-driver');
+  assert.equal(blockedResult.state,'blocked');
+  assert.deepEqual(await fs.readFile(blocked.file),viiper);
+  assert.equal(blocked.uninstallScripts.length,0);
+  for(const state of ['timeout','blocked','unsupported']){
+    const trial=await fixture(t);trial.driver='ready';trial.driverState=state;
+    assert.equal((await trial.run('remove-driver')).state,'blocked');
+    assert.equal(trial.uninstallScripts.length,0);
+  }
+  // Unknown usbip state is an error and changes nothing.
+  const unknown=await fixture(t);
+  unknown.driver='unknown';
+  await fs.mkdir(unknown.dir,{recursive:true});await fs.writeFile(unknown.file,viiper);
+  assert.equal((await unknown.run('remove-driver')).state,'error');
+  assert.deepEqual(await fs.readFile(unknown.file),viiper);
+  assert.equal(unknown.uninstallScripts.length,0);
+  // A disabled usbip driver still runs the signed uninstaller, but the
+  // outcome is partial and never removed-all.
+  const partial=await fixture(t);
+  partial.driver='disabled';partial.driverState='disabled';partial.afterUninstall='missing';
+  assert.deepEqual(await partial.run('remove-driver'),{state:'removed-partial',viiper:'missing',usbip:'missing'});
+  assert.equal(partial.uninstallScripts.length,1);
+  assert.equal(partial.requests.length,0);
+  const script=partial.uninstallScripts[0];
+  assert.match(script,/Get-AuthenticodeSignature -LiteralPath/);
+  assert.match(script,/Start-Process -FilePath \$full .*?-Verb RunAs/);
+  assert.match(script,/HKLM:\\/);
+  assert.doesNotMatch(script,/HKCU/);
+  assert.match(script,/ProgramFiles/);assert.match(script,/ProgramFiles\(x86\)/);
+  assert.match(script,/\[IO\.Path\]::GetFullPath/);
+  assert.match(script,/StartsWith\(\$root\+'\\'/);
+  assert.match(script,/\[IO\.File\]::Open\(\$full,'Open','Read','Read'\)/);
+  const opened=script.indexOf('[IO.File]::Open(');
+  const launched=script.indexOf('Start-Process');
+  const disposed=script.lastIndexOf('$binary.Dispose()');
+  assert(opened>0&&launched>opened&&disposed>launched,'uninstaller handle stays open through UAC launch');
+  // A completed uninstaller only reports removed-all when a fresh check is missing.
+  const complete=await fixture(t);
+  complete.driver='ready';complete.driverState='enabled';complete.afterUninstall='missing';
+  assert.deepEqual(await complete.run('remove-driver'),{state:'removed-all',viiper:'missing',usbip:'missing'});
+  assert.equal(complete.uninstallScripts.length,1);
+  const leftover=await fixture(t);
+  leftover.driver='ready';leftover.driverState='enabled';leftover.afterUninstall='ready';
+  assert.equal((await leftover.run('remove-driver')).state,'setup');
+  const recheckUnknown=await fixture(t);
+  recheckUnknown.driver='ready';recheckUnknown.driverState='enabled';recheckUnknown.afterUninstall='unknown';
+  assert.equal((await recheckUnknown.run('remove-driver')).state,'error');
 });
 
 test('consent revocation also blocks copying VIIPER with an already installed driver',async t=>{

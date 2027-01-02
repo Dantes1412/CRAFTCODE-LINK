@@ -237,7 +237,7 @@ async function exercise(browser,lang){
   await verify(ready);
   await verify({...missing,usbip:'ready',state:'removed'},'Remove');
   assert(await page.isVisible('#adapterApps')&&await page.isVisible('#adapterInstall'));
-  for(const state of ['protected','busy','setup','blocked','privilege','offline'])await verify({state});
+  for(const state of ['protected','busy','setup','blocked','privilege','offline','removed-partial'])await verify({state});
   await verify(null);
   assert(!(await page.innerText('#pref-controllers')).includes('private installer details'));
   await verify({state:'unsupported'});

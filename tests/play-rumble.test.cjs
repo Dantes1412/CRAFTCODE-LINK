@@ -51,7 +51,16 @@ function rumblePair(){
     assert.equal(guest.peers.get('creator').grant.phase,'active');
     return id;
   }
-  return {host,guest,out,flush,inviteXbox,guestRumble,devices,advance:ms=>{time+=ms;},
+  async function invitePlain(mode='actions'){
+    assert(host.discover('friend','h'));assert(guest.discover('creator','g'));await flush();
+    assert(host.offer('friend','h',mode,2));await flush();
+    const id=host.peers.get('friend').grant.id;
+    assert(guest.accept('creator',id));await flush();
+    assert.equal(host.peers.get('friend').grant.phase,'active');
+    assert.equal(guest.peers.get('creator').grant.phase,'active');
+    return id;
+  }
+  return {host,guest,out,flush,inviteXbox,invitePlain,guestRumble,devices,advance:ms=>{time+=ms;},
     callback:()=>hostCallback,blur(){focused=false;guest.poll();}};
 }
 
@@ -153,6 +162,50 @@ test('stop sends zero before ending the grant and guest focus loss clears local 
     }
     f.host.close();f.guest.close();
   }
+});
+
+test('guest ignores rumble frames for a non-Xbox grant',async()=>{
+  for(const mode of ['actions','pointer','both']){
+    const f=rumblePair();
+    const id=await f.invitePlain(mode);
+    assert.equal(f.guest.peers.get('creator').grant.mode,mode);
+    f.guest.receive('creator','g',encode('rumble',id,{lo:1234,hi:56}),false);
+    f.guest.receive('creator','g',encode('rumble',id,{lo:0,hi:0}),false);
+    assert.deepEqual(f.guestRumble,[]);
+    f.host.close();f.guest.close();
+  }
+  // The same frame still works for an active Xbox grant.
+  const f=rumblePair();
+  const id=await f.inviteXbox();
+  f.guest.receive('creator','g',encode('rumble',id,{lo:1234,hi:56}),false);
+  assert.deepEqual(f.guestRumble,[[id,1234,56]]);
+  f.host.close();f.guest.close();
+});
+
+test('guest rumble is throttled to ~30 Hz, coalesces intermediates, dedupes and sends zero immediately',async()=>{
+  const f=rumblePair();
+  const id=await f.inviteXbox();
+  f.guest.receive('creator','g',encode('rumble',id,{lo:100,hi:0}),false);
+  assert.deepEqual(f.guestRumble,[[id,100,0]]);
+  // Flood of changes inside one 34 ms window keeps only the latest.
+  for(let i=1;i<=30;i++)f.guest.receive('creator','g',encode('rumble',id,{lo:100+i,hi:0}),false);
+  assert.equal(f.guestRumble.length,1);
+  f.advance(40);
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.deepEqual(f.guestRumble.slice(1),[[id,130,0]]);
+  // Duplicate value after delivery is not repeated.
+  f.guest.receive('creator','g',encode('rumble',id,{lo:130,hi:0}),false);
+  assert.equal(f.guestRumble.length,2);
+  // A throttled nonzero change is dropped as soon as a stop value arrives.
+  f.guest.receive('creator','g',encode('rumble',id,{lo:500,hi:0}),false);
+  assert.equal(f.guestRumble.length,2);
+  f.guest.receive('creator','g',encode('rumble',id,{lo:0,hi:0}),false);
+  assert.deepEqual(f.guestRumble.at(-1),[id,0,0]);
+  const stopped=f.guestRumble.length;
+  f.guest.receive('creator','g',encode('rumble',id,{lo:0,hi:0}),false);
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.equal(f.guestRumble.length,stopped,'pending intermediate never arrives after zero');
+  f.host.close();f.guest.close();
 });
 
 test('guest renderer applies rumble only to a dual-rumble pad and resets on stop',async()=>{

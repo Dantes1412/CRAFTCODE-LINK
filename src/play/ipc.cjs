@@ -141,7 +141,10 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
        typeof addressBar!=='boolean'||addressBar&&(!text||!probe?.chrome||probe.target!==session.target))return false;
     if(!session.sharing||overlayState==='view-only'||overlay&&(!panel||panel.pending&&!probe?.approved))return false;
     if(!register())return 'shortcut';
-    const ok=session.offer(peer,channel,mode,slot,request,text,confirmXbox,addressBar,freshXbox);
+    // Clearing an uncertain XInput release needs an explicit clean probe on
+    // Windows. Linux and old helpers never provide that token.
+    const cleanXbox=freshXbox&&platform==='win32'&&xbox.canReset(session.target,activeToken);
+    const ok=session.offer(peer,channel,mode,slot,request,text,confirmXbox,addressBar,cleanXbox);
     if(ok&&confirmXbox)xbox.reset();
     if(!ok&&!session.recovery.anyHost()&&!session.turns.any()&&![...session.peers.values()].some(e=>e.grant))unregister();
     return ok;
@@ -203,6 +206,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
   }
   let extra;
   const session=new PlaySession({delivery,pointer,mayRestore:r=>r.pairId?extra?.mayRestore(r):mayRestore?.(r),openPower,route:peer=>route(peer)||extra?.route(peer),focused,now,
+    xinputEnabled:()=>xboxAllowed(),
     rumble:(grant,lo,hi)=>emit({type:'play-rumble',grant,lo,hi}),
     open:args=>open(windowFrame&&(args.mode==='pointer'||args.mode==='both')?{...args,windowFrame:true}:args),
     retire(){

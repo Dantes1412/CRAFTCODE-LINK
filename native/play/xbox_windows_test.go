@@ -103,7 +103,12 @@ func (b *testBus) log() string { return strings.Join(b.calls, ",") }
 
 func TestXboxProbeDoesNotAttach(t *testing.T) {
 	b := newTestBus()
-	if got := xboxCheck(b.open); got != "xbox-ready 14" || b.log() != "free,close" {
+	if got := xboxCheck(b.open); got != "xbox-ready 14 busy" || b.log() != "free,close" {
+		t.Fatal(got, b.log())
+	}
+	b = newTestBus()
+	b.mask = 15
+	if got := xboxCheck(b.open); got != "xbox-ready 15 clean" || b.log() != "free,close" {
 		t.Fatal(got, b.log())
 	}
 	for _, failure := range []string{xboxMissing, xboxUntrusted, xboxUnavailable, "unsupported"} {
