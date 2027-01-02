@@ -2,6 +2,8 @@
 
 Статус: **Linux MVP-1 + MVP-2 (звук системы, uinput-ввод) + MVP-3 (TUN/Go-хелперы)
 + AI-диагностика + упаковка (PKGBUILD/AppImage) проверены на .250** (30.12.2026).
+В 0.9.4 (02.01.2027) добавлены **виртуальные геймпады Linux для до 4 гостей (uinput)**
+и кнопка **«Отключить геймпады» / «Включить обратно»** (см. §4.2).
 Целевая машина: Arch Linux / Omarchy 4.6.3, Hyprland/Wayland, AMD FX-8370
 (**x86-64-v2, без AVX2**), NVIDIA GTX 1070 (580.196.11), 16 ГБ RAM,
 PipeWire 1.6.12, `xdg-desktop-portal-hyprland`.
@@ -152,7 +154,7 @@ node scripts/package-linux.cjs --require-electron --require-linux-helpers \
 Захват только «выбранного приложения» (как WASAPI application loopback в
 Windows) на Linux не реализован; в UI на Linux используется системный monitor.
 
-### 4.2. Remote Play / uinput
+### 4.2. Remote Play / uinput (клавиатура, мышь и виртуальные геймпады)
 
 - `/dev/uinput` на .250 доступен пользователю `omarchy` через ACL (`uaccess`,
   `crw-rw----+ root input`). Для постоянного правила используйте только
@@ -163,9 +165,42 @@ Windows) на Linux не реализован; в UI на Linux использу
     sudo tee /etc/udev/rules.d/70-craftlink-uinput.rules
   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=uinput
   ```
-- `link-input` создаёт временные `CRAFTCODE LINK Keyboard / Mouse / Gamepad`;
-  при EOF/ошибке уничтожает их (`UI_DEV_DESTROY`). Root не нужен, `ydotoold`
-  не требуется.
+  Само правило ставится один раз через `sudo`; для работы LINK права root не
+  нужны. Если доступа к `/dev/uinput` нет, «Настройки → Геймпады» показывают
+  статус «Нет доступа к /dev/uinput» и то же правило; кнопка **Проверить**
+  повторно читает состояние.
+- `link-input` (версия **1.1.0**) создаёт временные `CRAFTCODE LINK Keyboard /
+  Mouse / Gamepad` и **виртуальные геймпады `CRAFTCODE LINK Gamepad #N`**
+  (N = место 1..4, `vendor 0x1209`, `product 0x0003`). При EOF/ошибке/kill
+  helper'а ядро закрывает fd, и устройства исчезают (`UI_DEV_DESTROY`); модуль
+  `uinput` при этом не выгружается. Root и `ydotoold` не нужны.
+  Сборка на .250: `bin/linux/link-input`, размер **2625696 байт**, sha256
+  `f586397fc72815b6c0273ac159a8960f067460f00e080d56c1cb72c4f1f2653b`;
+  `--version` → `craftcode-link-input 1.1.0 linux/amd64`, `--check` → `ready`.
+  Go: `go vet` чисто, `go test -count=1 ./...` — PASS (10 тестов).
+- **Виртуальный геймпад (Linux-хост, до 4 гостей).** В «Играть вместе» ведущий
+  на Linux предлагает режим **«Виртуальный геймпад»** (вместо Windows-«Геймпад
+  XInput») на местах P1–P4. `link-input` открывается с
+  `mode:"pad" + virtualXbox:true` (или `mode:"xbox"`), получает слот 1..4 и
+  отвечает `ready xbox <slot-1>`; каждый гость получает отдельное устройство
+  `CRAFTCODE LINK Gamepad #N` с собственными `eventN`/`jsN`. Одновременно
+  работают до 4 геймпадов, физический геймпад ведущего (например, Logitech
+  F310) остаётся отдельным устройством. Одинаковые имена больше не мешают:
+  имена и GUID устройств уникальны (`#1..#4`). В комнате показывается плашка
+  «Геймпады активны: N из 4 · P2 — Имя · Геймпад #2»; в «Настройки → Геймпады»
+  карточка Windows «Драйвер XInput» скрыта, вместо неё блок **«Виртуальный
+  геймпад (uinput)»** (статус `enabled` / `blocked` / `absent` / `forced`,
+  кнопки «Проверить» и «Отключить геймпады» ↔ «Включить обратно»).
+- **Кнопка «Отключить геймпады» / «Включить обратно» (Linux, без root).**
+  В комнате и в «Настройки → Геймпады» кнопка «Отключить геймпады» после
+  подтверждения снимает активные гранты (`stopInputs` → ожидание остановки
+  helper'ов ≤3 с → все uinput-устройства LINK исчезают) и атомарно записывает
+  маркер `<userData>/xbox-disabled` (файл `0600`, каталог `0700`). Пока маркер
+  существует, probe возвращает `xbox-disabled`, а новые офферы блокируются и в
+  UI, и в main (`xboxGate`). Маркер переживает перезапуск LINK. «Включить
+  обратно» удаляет маркер и возвращает возможность предлагать геймпады. Права
+  администратора/UAC не нужны; модуль ядра `uinput` не выгружается, поэтому
+  виртуальные устройства других программ продолжают работать.
 - **Важно:** на Linux Remote Play не привязан к HWND/окну (Wayland-портал не
   выдаёт его координаты и фокус). Ввод действует на **текущее активное окно/
   рабочий стол**, а текстовый ввод и адресная строка в Linux-обёртке
@@ -174,20 +209,48 @@ Windows) на Linux не реализован; в UI на Linux использу
   кнопкой в панели LINK; не используйте Remote Play на рабочем столе с
   секретами.
 - `availableSeatsLinux` возвращает `turn` при доступном хелпере и `/dev/uinput`.
-- Ограничения: абсолютные координаты мыши нормализованы на весь рабочий стол
-  (не на окно игры, без захвата/скрытия курсора); кириллица в текстовом вводе
-  зависит от активной XKB-раскладки; колесо только вертикальное; геймпад —
-  базовый uinput без XInput-слотов/вибрации. XInput/ViGEmBus остаётся
-  Windows-only.
+- **Ограничения виртуального геймпада на Linux:**
+  - только **локальные игры без античита**: виртуальный геймпад виден системе
+    как обычное устройство ввода, его ввод могут получать и другие приложения;
+    в онлайн-играх с античитом использование может привести к блокировке/бану;
+  - Steam Input / Proton могут перехватывать или скрывать uinput-устройства —
+    поведение с запущенным Steam Input не проверялось (Steam в тестовой
+    сессии не запускался);
+  - Wayland: LINK не определяет фокус окна игры, поэтому пауза при потере
+    фокуса не работает; останавливайте управление вручную (кнопка в панели,
+    **Ctrl + Shift + F9**), закрытием LINK или блокировкой экрана; при
+    остановке/закрытии устройство исчезает;
+  - оверлея на Linux нет — кнопка «Отключить геймпады» доступна в панели
+    комнаты и в «Настройки → Геймпады»;
+  - вибрация (`EV_FF`) не реализована (как и в Windows-профиле гостя);
+  - `dmesg` без `sudo` недоступен — журнал ядра при проверке не снимался;
+  - реальная игра (Brotato/Proton, 3–4 игрока) и смешанная пара
+    `.250 ↔ .40` через UI — **NOT TESTED** (требуется ручное участие на
+    графической сессии; см. §6 и `docs/LINUX_PORT_PROGRESS_RU.md` §14).
+  - абсолютные координаты мыши нормализованы на весь рабочий стол (не на окно
+    игры, без захвата/скрытия курсора); кириллица в текстовом вводе зависит от
+    активной XKB-раскладки; колесо только вертикальное. XInput/ViGEmBus
+    (Windows-драйверы) остаётся Windows-only; на Linux используется uinput.
+- **Проверено (02.01.2027, .250, реальный `link-input` 1.1.0 и `/dev/uinput`):**
+  4 одновременных helper'а (slot 1..4) дают 4 устройства
+  `CRAFTCODE LINK Gamepad #1..#4` с отдельными `event22–25`/`js1–4`,
+  `ID_INPUT_JOYSTICK=1` и ACL `user:omarchy:rw`; события evdev приходят строго
+  в свой слот (crosstalk PASS); SDL2 видит 4 виртуальных пада + физический F310
+  = 5 устройств (`SDL_JoystickOpen` ok, `SDL_IsGameController=1`); `kill -9`
+  одного helper'а убирает только его устройство, остальные живы; EOF →
+  `neutral` и устройство исчезает. Сценарий кнопки (cancel/off/on, маркер,
+  блокировка оффера, `uinput` не выгружен) и отзыв одного гранта/`stopAll`
+  проверены E2E-скриптом (см. `docs/LINUX_PORT_PROGRESS_RU.md` §14).
 - **Оверлей (Shift+Ё)**: на Wayland всегда-поверх-чужого-окна клик-сквозной
   оверлей без согласия композитора недоступен. В Linux-сборке оверлей отключён;
   управление Remote Play доступно из основной панели LINK. X11/`gamescope`
   fallback в этой итерации не реализован (задокументировано как ограничение).
-- Полный E2E-сценарий «гость .40 → хост .250» через UI Remote Play не
-  проверялся; проверены реальный `link-input` на .250 (ядро приняло события
-  mouse/keyboard/pad, устройства исчезают после закрытия) и интеграционная
-  обёртка `src/linux/input.cjs` + `src/play/device.cjs` (unit + реальный
-  бинарник на .250).
+- Полный E2E-сценарий «гость .40 → хост .250» через UI Remote Play с реальной
+  игрой не проверялся; проверены реальный `link-input` на .250 (ядро приняло
+  события mouse/keyboard/pad, устройства исчезают после закрытия),
+  E2E-скрипт с `PlaySession` + реальными `link-input` (до 4 геймпадов, см. §14
+  журнала) и интеграционная обёртка `src/linux/input.cjs` +
+  `src/play/device.cjs` (unit + реальный бинарник на .250).
 
 ### 4.3. Игровая LAN / TUN
 
@@ -270,7 +333,8 @@ Windows) на Linux не реализован; в UI на Linux использу
 
 ```bash
 node scripts/check.cjs                       # Syntax OK
-npm test                                     # на .250: 1281 tests, 0 fail, 15 skip
+npm test                                     # baseline 02.01.2027: 1291 tests, 0 fail, 15 skip
+                                             # финальный прогон 0.9.4 (02.01.2027): tests 1330, pass 1315, fail 0, skip 15
 node --test tests/ai-diagnostics.test.cjs tests/linux-input.test.cjs \
   tests/game-linux-helpers.test.cjs tests/protected-audio.test.cjs
 node scripts/build-linux-helpers.cjs
@@ -287,8 +351,8 @@ cat dist/linux/craftcode-link/BUILD-INFO.json
 
 | Сценарий | Результат |
 | --- | --- |
-| `npm test` Linux | **PASS**: tests 1281, pass 1266, fail 0, skip 15 (133 с) |
-| `npm test` Windows (.40) | **PASS** после кросс-платформенной правки `keystore.test.cjs` (см. журнал) |
+| `npm test` Linux | **PASS** (30.12.2026): tests 1281, pass 1266, fail 0, skip 15 (133 с). Baseline 02.01.2027 до правок 0.9.4: tests 1291, pass 1276, fail 0, skip 15. Финальный прогон 0.9.4 (02.01.2027): tests 1330, pass 1315, fail 0, skip 15 (123 с) |
+| `npm test` Windows (.40) | **PASS** после кросс-платформенной правки `keystore.test.cjs` (см. журнал). Baseline 02.01.2027: tests 1291, pass 1286, fail 0, skip 5. Финальный прогон 0.9.4 (02.01.2027): tests 1330, pass 1325, fail 0, skip 5 |
 | `npm run pack:win` (.40) | **PASS**: `out/CRAFTCODE-LINK-0.9.2-win-x64`, все helper-бинарники и Electron проверены; запуск упакованного exe и диагностика — PASS |
 | `makepkg` + `pacman -U` (.250) | **PASS**: 0.9.2-3, установлен, запущен Wayland-профиль `pkgfinal` |
 | AppImage (.250) | **PASS**: 123 МБ, запуск `--appimage-extract-and-run` |
@@ -297,10 +361,11 @@ cat dist/linux/craftcode-link/BUILD-INFO.json
 | Звонок + экран Windows→Linux | **PASS**: VP8 1920×1080 29 FPS, direct UDP; звук tx 192–194 кбит/с → rx jitter 10 мс, buffer 36 мс, concealed 0 |
 | AI-диагностика (кнопка + авто-фикс + аудит) | **PASS** на .250 с реальным `opencode` |
 | Игровая LAN TUN (.250) | **PASS** для TUN/прав/маршрутов/cleanup; сквозной матч .40↔.250 — NOT TESTED |
-| uinput-ввод | **PASS** для реального хелпера/ядра и обёртки на .250; полный E2E Remote Play .40→.250 — NOT TESTED |
+| uinput-ввод (клавиатура/мышь) | **PASS** для реального хелпера/ядра и обёртки на .250; полный E2E Remote Play .40→.250 через UI — NOT TESTED |
+| Виртуальный геймпад Linux (uinput, до 4) | **PASS (unit + E2E реального `link-input` 1.1.0 и `/dev/uinput` на .250, 02.01.2027)**: 4 устройства `CRAFTCODE LINK Gamepad #1..#4`, отдельные `eventN`/`jsN`, события в свой слот (crosstalk PASS), SDL2 видит 4 виртуальных + физический F310 = 5 (`SDL_IsGameController=1`), отзыв одного/`stopAll`/`kill -9`/EOF очищают только свои устройства, кнопка off/on с маркером `<userData>/xbox-disabled` без root и без выгрузки `uinput`, офферы блокируются в UI/main. Реальная игра Brotato/Proton, Steam Input и смешанная пара .250↔.40 через UI — **NOT TESTED**; `dmesg` без sudo недоступен; вибрация (EV_FF) не реализована. Финальный E2E: 48 PASS / 0 FAIL / 0 SKIP (02.01.2027) |
 | Звук/микрофоны .40↔.250 (30.12, автономно) | **PASS (метрики/поток)**: 64.3–64.4 кбит/с голоса в обе стороны, маскирование 0%, jitter 0–3 мс, буфер 41.5–57.1 мс, прямой UDP; LINK .250 захватывает «Echo Cancellation Source» (source 37); mute/deafen/leave/повторный звонок/отказ — PASS; настройки переживают рестарт. Живой голос и акустический ERLE в звонке — **NOT TESTED/BLOCKED** (ТВ HDMI сейчас не слышен, `monitor_present=0`); снижение фона echo-cancel 18.6 дБ — не ERLE |
 | Группы A-03 (30.12, автономно) | **PASS**: создание, приглашение, принятие, текст и файлы в обе стороны (SHA-256 совпали), выход и отказ доступа после выхода |
-| Геймпад Logitech F310 (.250) | **PASS (Linux/UI)** на покое и на виртуальном uinput-геймпаде; физические нажатия/вибрация — NOT TESTED (нет человека); Remote Play E2E — BLOCKED; на .40 геймпада нет — NOT TESTED |
+| Геймпад Logitech F310 (.250) | **PASS (Linux/UI)** на покое и на виртуальном uinput-геймпаде; SDL2 видит F310 вместе с 4 виртуальными (E2E 02.01.2027). Физические нажатия/вибрация и реальная игра/Steam Input — NOT TESTED (нет человека); на .40 геймпада нет — NOT TESTED |
 | A-08 язык/клавиатура/ширины/справка | **PASS с ограничением**: RU↔EN с сохранением после рестарта, клавиатура, ширины 360–1920 без overflow; Windows-инструкции в справке (XInput/VIIPER/Проводник) остаются |
 | Оверлей Shift+Ё | **NOT TESTED/ограничение**: отключён на Wayland (нет клик-сквозного always-on-top без композитора) |
 
@@ -323,8 +388,18 @@ cat dist/linux/craftcode-link/BUILD-INFO.json
   с `XDG_RUNTIME_DIR=/run/user/1000`.
 - **Игровая LAN: «нужны права CAP_NET_ADMIN»:** выполните `setcap` из §4.3 или
   запустите от root; проверьте `/dev/net/tun`.
-- **Remote Play: нет ввода:** `ls -l /dev/uinput`, ACL/группа `input`;
-  проверьте `resources/app/bin/linux/link-input --check` (должно быть `ready`).
+- **Remote Play: нет ввода / геймпада:** `ls -l /dev/uinput` (должен быть
+  ACL `uaccess` для активного пользователя; не добавляйте себя в группу `input`),
+  проверьте `resources/app/bin/linux/link-input --check` (должно быть `ready` и
+  `--version` = `craftcode-link-input 1.1.0 linux/amd64`); в «Настройки →
+  Геймпады» нажмите «Проверить» — статусы `enabled` / `blocked` / `absent` /
+  `forced`.
+- **Геймпады не предлагаются на Linux:** если в «Настройки → Геймпады» статус
+  `forced` («Геймпады отключены принудительно»), нажмите «Включить обратно»;
+  маркер запрета лежит в `<userData>/xbox-disabled` (для профиля —
+  `~/.config/CRAFTCODE LINK/profiles/<имя>/xbox-disabled` или каталог данных
+  приложения). Для `blocked` установите правило udev `uaccess` из §4.2; для
+  `absent` проверьте наличие `bin/linux/link-input` и `/dev/uinput`.
 - **AI-диагностика недоступна:** `command -v opencode` (или `omarchy`), либо
   задайте `CRAFTLINK_AI_DIAG_CMD`; отчёт должен быть сохранён (остановите
   запись).

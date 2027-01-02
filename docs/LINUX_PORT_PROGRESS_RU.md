@@ -880,3 +880,121 @@ PipeWire и записи `parec`/`pw-play`, на .40 `AudioContext`/SAPI для 
 - **Тесты:** `npm test` на .40 (`run-win`): 1286 тестов, 0 fail, 5 skipped; на .250 (Linux): 1291
   тест, 0 fail, 15 skipped. Go на .250: `go vet`, компиляция тестов и playtest-сборка
   (`link-play.exe` sha256 `dfa157e5…`, `link-pad-care.exe` sha256 `ef1486c2…`) — без ошибок.
+
+## 14. Виртуальные геймпады на Linux (uinput, до 4) и кнопка отключения — 02.01.2027
+
+Основание: `artifacts-20261230-tests/plan-linux-multi-gamepad-20270102.md`,
+`contract-linux-gamepads-20270102.md`. База: `repo-src` `feature/linux-port` @ `17f2577` (0.9.3),
+стенд `.250` (Omarchy/Wayland, kernel uinput, F310) ↔ `.40` (Win10, `run-win`).
+Цель: Linux-хост предлагает гостям «Виртуальный геймпад» (uinput) до 4 одновременно (места
+P1–P4) с паритетом UX Windows-мульти-XInput и аварийным «Отключить геймпады» ↔ «Включить
+обратно» без root и без выгрузки модуля `uinput`.
+
+### 14.1. L0 спайк на .250
+
+- 4 одновременных `link-input` (`slot` 1..4, `mode:"pad"` + `virtualXbox:true`/`mode:"xbox"`) →
+  4 устройства `CRAFTCODE LINK Gamepad #1..#4` с отдельными `eventN`/`jsN` (`event22–25`,
+  `js1–4`), `ID_INPUT_JOYSTICK=1`, ACL `user:omarchy:rw`; события evdev приходят строго в свой
+  слот (crosstalk PASS).
+- SDL2 видит 4 виртуальных пада + физический Logitech F310 = 5 устройств: `SDL_JoystickOpen`
+  ok, `SDL_IsGameController=1`; GUID/имена различаются (одинаковые имена больше не проблема —
+  уникальные `#N`).
+- `kill -9` одного helper'а → его устройство исчезает, остальные живы; EOF → helper печатает
+  `neutral`, устройство исчезает; `lsmod`: `uinput` до/после на месте (модуль не выгружается).
+- Ограничения спайка: `dmesg` без `sudo` недоступен (журнал ядра не снимался); Steam в
+  неинтерактивной сессии не запущен — Steam Input не проверялся; реальная игра
+  Brotato/Proton требует ручного участия на графической сессии (NOT TESTED).
+
+### 14.2. L1 native `native/linux-input` (helper 1.1.0)
+
+- `helperVersion` = **1.1.0**; имя uinput-геймпада `CRAFTCODE LINK Gamepad #N` (N = slot 1..4),
+  `vendor 0x1209`, `product 0x0003`; receipt `ready xbox <slot-1>` сохранён; поддержаны
+  `mode:"pad" + virtualXbox:true` и `mode:"xbox"`; `slot` 1..4 (slot 5 — отказ).
+- Сборка на .250: `bin/linux/link-input`, размер **2625696 байт**, sha256
+  `f586397fc72815b6c0273ac159a8960f067460f00e080d56c1cb72c4f1f2653b`;
+  `--version` → `craftcode-link-input 1.1.0 linux/amd64`, `--check` → `ready`.
+- Go: `go vet` чисто, `go test -count=1 ./...` — **PASS (10 тестов)** (`parseSetup` pad/xbox
+  slot 1..4, slot 5 отказ, `gamepadSpec`, receipt `ready xbox`).
+- Вибрация (`EV_FF`) не добавлялась (в Windows-профиле гостя фидбек тоже не пробрасывается).
+
+### 14.3. L2 JS-ядро
+
+- `src/play/xbox.cjs` `checkXbox` (Linux-ветка, без спавна `link-play.exe`): `forced` →
+  `{state:'xbox-disabled'}`; `available().ok` → `{state:'ready', free:15}` (маску свободных
+  мест P1–P4 подменяет `ipc.cjs`); `reason:'helper-missing'` → `xbox-missing`;
+  `reason:'permission'` → `permission`; `reason:'missing'`/иное → `xbox-unavailable`;
+  невалидная цель/abort → `null`. `xboxPanel` получил `gate` (и `enabled`): `canOffer`
+  дополнительно требует `gate()`; исключение в `gate` → `false`.
+- `src/play/driver.cjs` (Linux-ветка, Windows 1:1): состояния `forced` (маркер-файл) /
+  `enabled` (`available().ok`) / `blocked` (`permission`) / `absent` (нет хелпера или
+  `/dev/uinput`). `off`: `confirm` → `stopInputs()` → `settled()` (≤3 с) → атомарная запись
+  маркера `<userData>/xbox-disabled` (временный файл `wx` `0600`, `fsync`, `rename`, каталог
+  `0700`) → verify `forced`. `on`: `confirm` → удалить маркер → verify. Без root/UAC и без
+  выгрузки `uinput`. `linuxForced(markerPath)` экспортируется.
+- `src/main.cjs`: `xboxMarker = <userData>/xbox-disabled` (только Linux); `driverSetup` с
+  `platform:process.platform`, Linux-гейт `enabled`; `xboxGate` =
+  `!linuxForced(marker) && available().ok`; `notify` вызывает `play.xboxReset()`.
+- `src/play/ipc.cjs`: Linux free-маска 0..15 по активным `xbox`-грантам (бит 0 = P1 … бит 3 =
+  P4, включая offered), `xboxPanel` с `gate`, метод `xboxReset()`. Маркер переживает
+  перезапуск LINK: probe → `xbox-disabled`, офферы блокируются в UI и main.
+
+### 14.4. L3 UI / тексты / справка
+
+- `play-panel.mjs`: на Linux режим называется «Виртуальный геймпад» (вместо «Геймпад XInput»),
+  плашка «Геймпады активны: N из 4 · P2 — Имя · Геймпад #2», кнопка в комнате «Отключить
+  геймпады»; подсказки/отказы без XInput/Windows, с предупреждением «только для локальных
+  игр без античита».
+- `play-xbox.mjs`: Linux-тексты состояний `ready` (свободно мест N из 4), `permission`
+  («Нет доступа к /dev/uinput… Настройки → Геймпады»), `xbox-missing`, `xbox-unavailable`,
+  `xbox-disabled`, `full`; кнопка «Настройки геймпадов» видна для проблемных состояний.
+- `play-adapter.mjs` + `index.html`: на Linux карточка «Драйвер XInput» и Windows-блок
+  скрыты; показан блок `#virtualPadCard` «Виртуальный геймпад (uinput)»: статус
+  `enabled`/`blocked`/`absent`/`forced`, «Проверить», «Отключить геймпады» ↔ «Включить
+  обратно», udev-правило `uaccess` (и предупреждение не добавлять пользователя в группу
+  `input`), предупреждение про локальные игры без античита.
+- `src/renderer/l10n/en.json`: новые статические строки переведены (RU→EN), существующие не
+  сломаны. `src/renderer/help-content.mjs`: статья `play` дополнена Linux-абзацами в RU и EN
+  (до 4 геймпадов, кнопка отключения, udev `uaccess`, Wayland-ограничения, Steam Input/Proton,
+  локальные игры без античита); Windows-тексты сохранены.
+
+### 14.5. L4 тесты и E2E
+
+- Unit на .40 (локально): `tests/linux-xbox.test.cjs` — 3 pass; `tests/play-driver-linux.test.cjs`
+  — 7 pass; существующие `play-driver` — 5, `play-xbox` — 7, `play-multi-xbox` — 5,
+  `linux-input` — 13; все 0 fail.
+- Baseline полного `npm test` до правок 0.9.4 (02.01.2027): `.40` — tests 1291, pass 1286,
+  fail 0, skip 5; `.250` — tests 1291, pass 1276, fail 0, skip 15.
+- E2E реального `bin/linux/link-input` и `/dev/uinput` на .250 (скрипт
+  `artifacts-20261230-tests/e2e-linux-xbox-20270102.cjs`): baseline `.250` repo (JS 17f2577) —
+  23 PASS / 0 FAIL / 3 SKIP; WIP JS B-части (overlay) — 44 PASS / 0 FAIL / 0 SKIP (A 23 + B 21:
+  driver off/on/cancel, маркер 0600, `xbox-disabled`, блокировка оффера, `uinput` не выгружен).
+- **Финальные числа (02.01.2027):**
+  - полный `npm test` на .40 (Windows, `run-win`): tests 1330, pass 1325, fail 0, skip 5 (137 с)
+  - полный `npm test` на .250 (Linux, зеркало `repo-src`): tests 1330, pass 1315, fail 0, skip 15 (123 с)
+  - финальный E2E на .250: **48 PASS / 0 FAIL / 0 SKIP** (реальный `link-input` 1.1.0 и `/dev/uinput`: 4 пада, отзыв одного, `stopAll`, `kill -9`, EOF, SDL2 4 виртуальных + F310, `off/on` с маркером 0600 без root и без выгрузки `uinput`, блокировка оффера; UI-smoke на .250: `enabled` и `forced` после перезапуска, ошибок рендерера нет). Реальная игра Brotato/Proton, Steam Input и смешанная пара `.250↔.40` через UI — NOT TESTED (нужно ручное участие).
+
+### 14.6. L5 релиз 0.9.4 / коммиты / пуш
+
+- Версия `0.9.4` в `package.json` и `package-lock.json` (оба места корневого пакета);
+  `docs/LINUX_RU.md` §4.2, `docs/LINUX_PORT_PROGRESS_RU.md` §14, `README_RU.md`/`README.md`
+  (раздел Remote Play), справка RU/EN.
+- Коммиты в `feature/linux-port` (отдельно: L-native, L-JS/UI, docs/release); пуш в fork
+  `Dantes1412/CRAFTCODE-LINK` (в origin `CRAFTCODE-CJD` не пушить).
+- Хэши коммитов: ``6b7b38e` (native 1.1.0), `757249d` (JS/UI/tests), этот docs/release-коммит`
+- Уборка: временные скрипты/логи/маркеры, остановленные `link-input`, чистый `git status`;
+  синхронизация `repo-src` ↔ `.250` (и `run-win` для .40 при необходимости).
+
+### 14.7. Ограничения и что осталось
+
+- **Реальная игра (Brotato/Proton, 3–4 игрока), Steam Input и смешанная пара `.250 ↔ .40`
+  через UI — NOT TESTED** (нужно ручное участие на графической сессии; если будет проверено —
+  дописать факт). Steam Input/Proton могут перехватывать или скрывать uinput-пады.
+- Только локальные игры без античита: виртуальный геймпад виден системе и другим приложениям.
+- Wayland: пауза по потере фокуса не работает — только ручная остановка, `Ctrl+Shift+F9`,
+  закрытие LINK или блокировка экрана; оверлея на Linux нет (кнопка только в комнате и
+  «Настройки → Геймпады»).
+- `dmesg` без `sudo` на .250 недоступен; вибрация (`EV_FF`) не реализована (как и в
+  Windows-профиле гостя); udev `uaccess` нужно установить один раз (иначе `blocked` после
+  перезагрузки); одинаковые имена решены уникальными `CRAFTCODE LINK Gamepad #N`.
+- `/dev/uinput` ACL: не добавлять пользователя в группу `input` (доступ ко всем устройствам
+  ввода); правило `uaccess` — в `docs/LINUX_RU.md` §4.2.
