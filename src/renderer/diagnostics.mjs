@@ -1,4 +1,5 @@
 import {nativeGame} from './game-capture.mjs';
+import {captureStalled,FREEZE_HINT} from './capture-method.mjs';
 import {isFastGameTrack} from './stream-profile.mjs';
 import {tr} from './locale.mjs';
 import {journalLines} from './network-journal.mjs';
@@ -83,8 +84,9 @@ export function roomReport({ media, selectedPeerId, playback, graphics, environm
     if(g.early)lines.push(tr('Игровой приём видео включён'));
     lines.push(tr('Кодирование экрана · ')+(g.applied?tr('GPU при доступности'):'CPU')+tr(' · аппаратный кодировщик Chromium: ')+(g.encode||tr('нет данных')));
   }
-  const track=screenStream?.getVideoTracks()[0],capture=track?.getSettings();
-  if(isFastGameTrack(track))lines.push(tr('Захват игры')+' · '+(nativeGame(track)?'Windows Graphics Capture · D3D11 · NV12':'Chromium'));
+  const track=screenStream?.getVideoTracks()[0],capture=track?.getSettings(),game=nativeGame(track);
+  if(isFastGameTrack(track))lines.push(tr('Захват игры')+' · '+(game?.method==='dxgi'?'DXGI Desktop Duplication · D3D11 · NV12':game?'Windows Graphics Capture · D3D11 · NV12':'Chromium'));
+  if(captureStalled(game))lines.push(tr('Кадры игры не обновляются')+' · '+Math.round(game.frameAge(performance.now())/1000)+tr(' с')+' · '+tr(FREEZE_HINT));
   if(capture)lines.push(tr('Настройки захвата ')+(capture.width??'—')+'×'+(capture.height??'—')+' · '+(Number.isFinite(capture.frameRate)?Math.round(capture.frameRate*10)/10:'—')+' FPS');
   const metric=(v,digits=1)=>Number.isFinite(v)?v.toFixed(digits):'—';
   const nonnegative=v=>Number.isFinite(v)&&v>=0;

@@ -6,6 +6,13 @@ const SURFACE_WINDOW_MS=11000, FIRST_FRAME_MS=12500;
 const formats=new Map([[1280,720],[1920,1080],[2560,1440]]);
 const sizes=new Map([...formats,[960,540],[1600,900]]);
 const colorSpace={primaries:'bt709',transfer:'bt709',matrix:'bt709',range:'limited'};
+// Auto keeps Windows Graphics Capture as the default. DXGI Desktop
+// Duplication is an explicit compatibility choice, never a silent fallback.
+function resolveCaptureMethod(value){
+  if(value===undefined||value===null||value==='auto'||value==='wgc')return 'wgc';
+  if(value==='dxgi')return 'dxgi';
+  return null;
+}
 
 // Only the main process may turn a pending, verified game selection into
 // a capture. Chromium can take over the same selection until the first frame
@@ -45,9 +52,13 @@ class GameCapture {
     }
     return true;
   }
+  report(s,code){
+    try{s.frame.send('craftlink:capture-error',s.selection.token,s.method,code);}catch{}
+  }
   async start(options,selection,frame){
     const {token,width,height}=options;
-    if(this.active||!this.textures?.importSharedTexture||!this.textures.sendSharedTexture||
+    const method=resolveCaptureMethod(options.captureMethod);
+    if(!method||this.active||!this.textures?.importSharedTexture||!this.textures.sendSharedTexture||
        !selection?.together||!selection.owner||selection.token!==token||
        !formats.has(width)||formats.get(width)!==height||!this.authorized(selection,frame,true))return false;
     try{
@@ -56,9 +67,16 @@ class GameCapture {
       if(this.active||!this.authorized(selection,frame,true))return false;
       const owner=await this.inspect(selection.id);
       if(this.active||this.retiring||!identical(selection.owner,owner)||!this.authorized(selection,frame,true))return false;
-      const session={native,selection,frame,sending:0,ready:false,sent:false,width,height,opened:performance.now()};
-      const started=native.start(owner.window,owner.process,owner.thread,BigInt(owner.started),width,height,
-        ...(native.windowWait===1?[SURFACE_WINDOW_MS]:[]),(id,w,h,nt,us)=>this.frame(session,id,w,h,nt,us));
+      const session={native,selection,frame,method,sending:0,ready:false,sent:false,width,height,opened:performance.now()};
+      if(method==='dxgi'&&typeof native.startDxgi!=='function'){
+        this.report(session,0x80004005);
+        return false;
+      }
+      const started=method==='dxgi'
+        ?native.startDxgi(owner.window,owner.process,owner.thread,BigInt(owner.started),width,height,
+          (id,w,h,nt,us)=>this.frame(session,id,w,h,nt,us))
+        :native.start(owner.window,owner.process,owner.thread,BigInt(owner.started),width,height,
+          ...(native.windowWait===1?[SURFACE_WINDOW_MS]:[]),(id,w,h,nt,us)=>this.frame(session,id,w,h,nt,us));
       if(!started)return false;
       this.active=session;
       session.until=performance.now()+3500;
@@ -112,7 +130,7 @@ class GameCapture {
       try{frame.send('craftlink:wgc-waiting',selection.token);}catch{this.stop(s,true);}
       return;
     }
-    if(!id&&valid&&!s.sent&&!s.retried&&width===0x80070057){
+    if(!id&&valid&&!s.sent&&!s.retried&&s.method==='wgc'&&width===0x80070057){
       s.retried=true;
       this.retire(s);
       s.retry=setTimeout(()=>void this.reopen(s),300);
@@ -120,6 +138,7 @@ class GameCapture {
     }
     if(!id||!valid||s.sending>=2){
       if(id)native.release(id);
+      if(!id&&valid&&s.method==='dxgi')this.report(s,width);
       // A Windows refusal or invalidated owner must also invalidate the
       // fallback request. Never retry a denial using a different backend.
       if(!id&&valid&&!s.ready&&[0x80070005,0x800704ec,0x800704c7,0x80004004].includes(width))
@@ -186,4 +205,4 @@ class GameCapture {
     }
   }
 }
-module.exports={GameCapture};
+module.exports={GameCapture,resolveCaptureMethod};

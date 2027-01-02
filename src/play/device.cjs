@@ -32,11 +32,11 @@ function releaseAfterCrash(launch,target,request){
   }).catch(()=>false);
 }
 
-function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,...other},launch=spawn){
+function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,rumble,...other},launch=spawn){
   return new Promise((resolve,reject)=>{
     if(signal.aborted||!validOwner(target)||!grantable(mode,slot)||(mode==='xbox')!==xbox||xbox&&typeof trackClose!=='function'||Object.keys(other).length||
        typeof windowFrame!=='boolean'||windowFrame&&mode!=='pointer'&&mode!=='both'||typeof text!=='boolean'||
-       typeof addressBar!=='boolean'||addressBar&&!text||
+       typeof addressBar!=='boolean'||addressBar&&!text||rumble!==undefined&&typeof rumble!=='function'||
        text&&(mode!=='both'||typeof textStatus!=='function'||typeof trackClose!=='function'))return reject(Error('invalid'));
     // Keep an immutable copy for the release pass even if the caller changes
     // its selection or mutates the original object during native startup.
@@ -144,6 +144,13 @@ function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=
           if(!pending.length||line!=='held '+pending[0]){malformed=true;return fail('input');}
           held=pending.shift();continue;
         }
+        if(xbox&&live&&!status&&line.startsWith('rumble ')){
+          const motor=/^rumble (0|[1-9]\d{0,4}) (0|[1-9]\d{0,4})$/.exec(line);
+          const lo=Number(motor?.[1]),hi=Number(motor?.[2]);
+          if(!motor||lo>65535||hi>65535){malformed=true;return fail('input');}
+          rumble?.(lo,hi);
+          continue;
+        }
         if(live&&!status&&(line==='neutral'||line==='unreleased')){status=line;drain();continue;}
         const receipt=xbox&&/^ready xbox ([0-3])$/.exec(line);
         if(live||terminal||(xbox?!receipt:line!=='ready')){
@@ -151,7 +158,7 @@ function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=
           terminal=line;fail(line);continue;
         }
         live=true;clearTimeout(startTimer);
-        if(!closed)resolve({close,write,key,...(xbox?{xboxIndex:Number(receipt[1])}:{})});
+        if(!closed)resolve({close,write,key,pid:child.pid,...(xbox?{xboxIndex:Number(receipt[1])}:{})});
       }
     });
     try{

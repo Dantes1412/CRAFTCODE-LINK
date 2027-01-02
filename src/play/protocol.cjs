@@ -90,6 +90,8 @@ function decode(data,fast=false){
   if(m.op==='state'||m.op==='edge'||m.op==='quick'||m.op==='backupState'){
     if(fast!==(m.op==='state'||m.op==='quick')||!exact(m,frame)||!int(m.seq,1,0x7fffffff)||!int(m.edge,0,m.seq)||
       !int(m.tick,1,0x7fffffff)||(!input(m.state,'both')&&!input(m.state,'xbox')))return null;
+  }else if(m.op==='rumble'){
+    if(fast||!exact(m,[...base,'lo','hi'])||!int(m.lo,0,65535)||!int(m.hi,0,65535))return null;
   }else if(m.op==='stall'){
     if(fast||!exact(m,[...base,'round'])||!int(m.round,0,0x7fffffff))return null;
   }else if(m.op==='beat'||m.op==='backupBeat'){

@@ -344,6 +344,35 @@ func (setup inputSetup) stream(pipe inputPipe, dev device, ready string, active 
 	if _, err := fmt.Fprintln(pipe.out, ready); err != nil {
 		return "closed"
 	}
+	var rumble <-chan [2]byte
+	if setup.Mode == "pad" && setup.VirtualXbox {
+		if src, ok := dev.(interface{ feedbackEvents() <-chan [2]byte }); ok {
+			rumble = src.feedbackEvents()
+			// Discard identification pulses queued before the ready receipt.
+			for drained := false; !drained; {
+				select {
+				case <-rumble:
+				default:
+					drained = true
+				}
+			}
+		}
+	}
+	var gate rumbleGate
+	writeRumble := func(pair [2]byte, now time.Time, flush bool) bool {
+		var line string
+		var ok bool
+		if flush {
+			line, ok = gate.flush(now)
+		} else {
+			line, ok = gate.push(pair, now)
+		}
+		if !ok {
+			return true
+		}
+		_, err := fmt.Fprintln(pipe.out, line)
+		return err == nil
+	}
 	held, applied := 0, 0
 	until := time.Now().Add(time.Second)
 	for {
@@ -356,6 +385,17 @@ func (setup inputSetup) stream(pipe inputPipe, dev device, ready string, active 
 			}
 			if time.Now().After(until) {
 				return "timeout"
+			}
+			if !writeRumble([2]byte{}, time.Now(), true) {
+				return "closed"
+			}
+		case pair, ok := <-rumble:
+			if !ok {
+				rumble = nil
+				continue
+			}
+			if !writeRumble(pair, time.Now(), false) {
+				return "closed"
 			}
 		case frame := <-pipe.frames:
 			if time.Now().After(until) {

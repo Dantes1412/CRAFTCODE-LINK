@@ -445,6 +445,10 @@
           <button type="button" class="button button-secondary" id="playXboxRetry"></button>
           <button type="button" class="button button-secondary" id="playXboxKeys"></button>
         </div>
+        <div id="playXboxGate" class="play-wide" hidden>
+          <p id="playXboxGateText" class="field-help"></p>
+          <button type="button" class="button button-secondary" id="playXboxGateSettings" aria-haspopup="dialog" aria-controls="settingsDialog">Настройки геймпадов</button>
+        </div>
         <p id="playPadHint" class="play-wide"></p>
         <button id="playOfferBtn" class="button button-primary play-wide">Предложить ход</button>
       </div>
@@ -656,6 +660,16 @@
           </div>
           <p id="localPadEnded" class="field-help" role="status" hidden></p>
           <div id="adapterWindows">
+          <div class="adapter-card" id="xinputSettingCard" hidden>
+            <div class="adapter-header">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-controller"/></svg>
+              <div><h4>Разрешить XInput на этом ПК</h4>
+                <div role="status" aria-atomic="true"><p id="xinputEnabledStatus"></p></div>
+              </div>
+              <label class="switch-row" for="xinputEnabled"><span>Выключено по умолчанию</span><input id="xinputEnabled" type="checkbox" role="switch"></label>
+            </div>
+            <p class="field-help">Виртуальный Xbox 360 виден системе и другим приложениям. Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану.</p>
+          </div>
           <p class="field-help">В локальной игре с поддержкой XInput геймпад друга появится на вашем ПК как отдельное устройство. Гостю ничего устанавливать не нужно.</p>
           <div class="adapter-card">
             <div class="adapter-header">
@@ -708,12 +722,21 @@
             <button type="button" id="adapterInstall" class="button button-primary" aria-describedby="adapterWarning" hidden>Включить XInput</button>
             <button type="button" id="adapterRepair" class="button button-primary" aria-describedby="adapterWarning" hidden>Восстановить</button>
             <button type="button" id="adapterRemove" class="button button-secondary" aria-describedby="adapterShared" hidden>Удалить VIIPER</button>
+            <button type="button" id="adapterRemoveAll" class="button button-secondary" hidden>Удалить компоненты и usbip-win2</button>
           </div>
           <div id="adapterDriver" hidden>
-            <p class="field-help" id="adapterShared">После удаления VIIPER драйвер usbip-win2 останется в Windows. Удалите его отдельно, только если он больше не нужен другим приложениям.</p>
+            <p class="field-help" id="adapterShared">После удаления VIIPER драйвер usbip-win2 останется в Windows. Удалите его отдельно, только если он больше не нужен другим приложениям. LINK не использует ViGEmBus: если он установлен ранее и не нужен другим программам, удалите его через «Приложения Windows».</p>
             <button type="button" id="adapterApps" class="entry-link" aria-describedby="adapterShared">Приложения Windows<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
           </div>
           <p class="field-help adapter-safety">Только для локальных игр без античита. Системный геймпад виден другим приложениям. На каждый ход нужно согласие обоих игроков.</p>
+          <div class="adapter-card" id="adapterInfoCard" hidden>
+            <div class="adapter-header">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-controller"/></svg>
+              <div><h4>Backend, версии и пути</h4></div>
+              <button id="adapterInfoCheck" class="button button-secondary" type="button">Проверить ещё раз</button>
+            </div>
+            <div id="adapterInfoRows" class="field-help"></div>
+          </div>
           </div>
           <div class="adapter-card" id="virtualPadCard" hidden>
             <div class="adapter-header">
@@ -915,12 +938,14 @@
             <h3 id="sendingTitle"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16h-1V5h18v11h-1M12 9v12m-5-7 5-5 5 5"/></svg>Ваша трансляция</h3>
             <section class="studio-live" id="studioLive" hidden aria-label="Состояние показа"><div class="studio-source"><i aria-hidden="true"></i><strong id="studioSource" dir="auto"></strong></div>
             <dl class="capture-readout"><dt>Захват</dt><dd id="studioCapture">—</dd><dt>Системный звук</dt><dd id="studioSound">—</dd></dl>
+            <p id="captureFreezeHint" class="field-help" role="status" hidden></p>
             <div id="studioSend" class="studio-send"></div></section>
             <label class="field"><span>Что вы показываете</span><select id="shareContent"><option value="motion">Игры и видео · плавность</option><option value="detail">Текст и документы · чёткость</option></select></label>
             <div class="field-row"><label class="field field-grow" for="qualitySelect"><span>Разрешение / FPS</span><select id="qualitySelect"><option value="720p30">720p · 30 FPS</option><option value="720p60">720p · 60 FPS</option><option value="1080p30" selected>1080p · 30 FPS</option><option value="1080p60">1080p · 60 FPS</option><option value="1440p30">1440p · 30 FPS (QHD)</option><option value="1440p60">1440p · 60 FPS (QHD)</option></select></label><label class="field" for="bitrateSelect"><span>Лимит битрейта</span><select id="bitrateSelect"><option value="0" selected>Авто</option><option value="2">2 Мбит/с</option><option value="4">4 Мбит/с</option><option value="8">8 Мбит/с</option><option value="12">12 Мбит/с</option><option value="20">20 Мбит/с</option><option value="32">32 Мбит/с</option></select></label></div>
             <p class="field-help" id="qualityFeedback" role="status">Настройки применяются во время показа.</p>
             <div class="field"><label class="range-label" for="streamGain"><span>Громкость звука для друзей</span><output id="streamGainValue">100%</output></label><input id="streamGain" type="range" min="0" max="200" value="100"></div>
             <label class="field" for="localScreenPreview"><span>Предпросмотр своего экрана</span><select id="localScreenPreview" aria-describedby="localScreenPreviewHint"><option value="auto">Авто · только в активном окне</option><option value="always">Всегда в видимой комнате</option><option value="off">Выключен</option></select></label><p class="field-help" id="localScreenPreviewHint">Уменьшает нагрузку локального проигрывателя, не влияет на захват, звук и изображение у зрителей.</p>
+            <label class="field" for="captureMethod"><span>Способ захвата экрана</span><select id="captureMethod" aria-describedby="captureMethodHint"><option value="auto">Авто · WGC</option><option value="wgc">WGC · окно игры</option><option value="dxgi">DXGI (совместимый)</option></select></label><p class="field-help" id="captureMethodHint">Применяется к следующему показу окна игры в «Играть вместе». DXGI захватывает весь монитор игры: в кадр могут попасть окна и уведомления поверх игры. Если в полноэкранной игре картинка замирает, выберите DXGI (совместимый) способ захвата.</p>
             <details id="captureBorderInfo" class="graphics-options" hidden><summary>Рамка захвата Windows</summary><p id="captureBorderHint" class="field-help"></p><button id="borderSettings" type="button" class="button button-secondary" hidden>Открыть параметры Windows</button></details>
             <details id="graphicsDetails" class="graphics-options"><summary>Аппаратное ускорение</summary>
             <label class="field" for="graphicsAuto"><span>Кодирование вашей трансляции</span><select id="graphicsAuto"><option value="gpu">GPU, если доступен</option><option value="cpu">CPU · процессор</option></select></label>

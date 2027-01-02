@@ -22,7 +22,7 @@ function suggestSeats({peers,recovering=[]}){
   for(const p of pending.filter(p=>!p.suggested).sort((a,b)=>Number(b.request.mode==='pad')-Number(a.request.mode==='pad')))
     assign(p,[2,3,4,5,6,7,8].find(n=>fits(p,n)));
 }
-function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,driverOff,onRetire,delivery,recordDevice,platform=process.platform,xboxGate}){
+function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,driverOff,onRetire,delivery,recordDevice,platform=process.platform,xboxGate,xinputEnabled=()=>true}){
   let windowFrame=false,namedCursor=false,quickSeats=false,dot=null;
   function clearDot(){
     if(!dot)return;
@@ -128,16 +128,20 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
     }
     return {...result,free:(~occupied)&15};
   }:checkXbox;
-  const xbox=xboxPanel({check,now,gate:()=>xboxGate?xboxGate():true,valid:(target,token)=>!!target&&!!token&&
+  const xboxAllowed=()=>{
+    try{return xinputEnabled()===true;}catch{return false;}
+  };
+  const xbox=xboxPanel({check,now,gate:()=>xboxGate?xboxGate():true,enabled:xboxAllowed,valid:(target,token)=>!!target&&!!token&&
     target===session.target&&token===activeToken&&session.sharing&&overlayState!=='view-only'&&
     !!probe?.approved&&focused()&&!session.recovery.anyHost()&&xboxAvailable()});
   function offer(peer,channel,mode,slot,request,text=false,confirmXbox=false,addressBar=false){
-    if((mode==='xbox')!==confirmXbox||confirmXbox&&!xbox.canOffer(session.target,activeToken))return false;
+    const freshXbox=confirmXbox&&xboxAllowed()&&xbox.canOffer(session.target,activeToken);
+    if((mode==='xbox')!==confirmXbox||confirmXbox&&(!freshXbox||!xboxAllowed()))return false;
     if(typeof text!=='boolean'||text&&(mode!=='both'||!probe?.approved)||
        typeof addressBar!=='boolean'||addressBar&&(!text||!probe?.chrome||probe.target!==session.target))return false;
     if(!session.sharing||overlayState==='view-only'||overlay&&(!panel||panel.pending&&!probe?.approved))return false;
     if(!register())return 'shortcut';
-    const ok=session.offer(peer,channel,mode,slot,request,text,confirmXbox,addressBar);
+    const ok=session.offer(peer,channel,mode,slot,request,text,confirmXbox,addressBar,freshXbox);
     if(ok&&confirmXbox)xbox.reset();
     if(!ok&&!session.recovery.anyHost()&&!session.turns.any()&&![...session.peers.values()].some(e=>e.grant))unregister();
     return ok;
@@ -199,6 +203,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
   }
   let extra;
   const session=new PlaySession({delivery,pointer,mayRestore:r=>r.pairId?extra?.mayRestore(r):mayRestore?.(r),openPower,route:peer=>route(peer)||extra?.route(peer),focused,now,
+    rumble:(grant,lo,hi)=>emit({type:'play-rumble',grant,lo,hi}),
     open:args=>open(windowFrame&&(args.mode==='pointer'||args.mode==='both')?{...args,windowFrame:true}:args),
     retire(){
       const token=activeToken||pending?.token;
@@ -214,7 +219,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
       if(early&&(value.sharing||value.peers.some(p=>p.grant)||early.guest&&!early.current()))endLauncher();
       if(dot&&(!value.sharing||!value.peers.some(row=>row.grant===dot.grant&&row.phase==='active')))clearDot();
       if(quickSeats&&value.sharing)suggestSeats(value);
-      snapshot={...value,namedCursor,quickSeats,pairs:extra?.snapshot()||[],overlay:overlayState,launcher:!!early};
+      snapshot={...value,uncertain:session.uncertain===true,xinputEnabled:xboxAllowed(),namedCursor,quickSeats,pairs:extra?.snapshot()||[],overlay:overlayState,launcher:!!early};
       if(!session.recovery.anyHost()&&!snapshot.peers.some(row=>row.grant||row.allowed))unregister();
       emit({type:'play-status',snapshot});
     }
@@ -368,7 +373,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
       default:return false;
     }
   });
-  return {reset,reconnecting,selection,cancelSelection,poll,stopInputs:emergency,
+  return {reset,reconnecting,selection,cancelSelection,poll,stopInputs:emergency,refresh:()=>session.notify(),
     xboxReset(){xbox.reset();},
     releasing:()=>session.closing.size>0,whenReleased:()=>session.whenReleased(),
     captureAuthority:role=>session.game.capture(role),snapshot:()=>snapshot,blur(){

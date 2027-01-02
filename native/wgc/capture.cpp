@@ -47,6 +47,10 @@ thread_local uint32_t stage=0;
 void checked(HRESULT code,std::source_location where=std::source_location::current()){
     if(FAILED(code)){stage=where.line();check_hresult(code);}
 }
+[[noreturn]] void fail(HRESULT code,uint32_t where=0){
+    if(where)stage=where;
+    throw hresult_error(code);
+}
 struct Owner {
     uint32_t window=0, pid=0, tid=0;
     uint64_t created=0;
@@ -140,8 +144,8 @@ struct Converter {
     std::array<std::shared_ptr<Texture>,5> pool{};
     uint32_t srcW=0,srcH=0,width=0,height=0;
     RECT crop{};
-    Converter(){
-        checked(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+    explicit Converter(IDXGIAdapter* adapter=nullptr){
+        checked(D3D11CreateDevice(adapter,adapter?D3D_DRIVER_TYPE_UNKNOWN:D3D_DRIVER_TYPE_HARDWARE,nullptr,
           D3D11_CREATE_DEVICE_BGRA_SUPPORT|D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
           nullptr,0,D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
         context.as<ID3D11Multithread>()->SetMultithreadProtected(TRUE);
@@ -228,6 +232,74 @@ struct Converter {
     }
 };
 
+// The DXGI duplication device must belong to the adapter that owns the
+// selected window's monitor, including on hybrid-graphics laptops.
+struct DuplicatedOutput {
+    com_ptr<IDXGIAdapter1> adapter;
+    com_ptr<IDXGIOutput1> output;
+    RECT bounds{};
+    uint32_t width=0,height=0;
+};
+DuplicatedOutput findOutput(HWND hwnd){
+    const HMONITOR monitor=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+    if(!monitor)fail(E_INVALIDARG,__LINE__);
+    com_ptr<IDXGIFactory1> factory;
+    checked(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.put_void()));
+    for(UINT adapterIndex=0;;adapterIndex++){
+        com_ptr<IDXGIAdapter1> adapter;
+        const HRESULT next=factory->EnumAdapters1(adapterIndex,adapter.put());
+        if(next==DXGI_ERROR_NOT_FOUND)break;
+        checked(next);
+        for(UINT outputIndex=0;;outputIndex++){
+            com_ptr<IDXGIOutput> output;
+            const HRESULT exists=adapter->EnumOutputs(outputIndex,output.put());
+            if(exists==DXGI_ERROR_NOT_FOUND)break;
+            checked(exists);
+            DXGI_OUTPUT_DESC desc{};
+            if(FAILED(output->GetDesc(&desc))||!desc.AttachedToDesktop||desc.Monitor!=monitor)continue;
+            if(desc.Rotation!=DXGI_MODE_ROTATION_IDENTITY&&desc.Rotation!=DXGI_MODE_ROTATION_UNSPECIFIED)
+                fail(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),__LINE__);
+            const RECT& box=desc.DesktopCoordinates;
+            const int64_t w=int64_t(box.right)-box.left,h=int64_t(box.bottom)-box.top;
+            if(w<2||h<2||w*h>33554432)continue;
+            DuplicatedOutput found;
+            found.adapter=adapter;found.output=output.as<IDXGIOutput1>();
+            found.bounds=box;found.width=uint32_t(w);found.height=uint32_t(h);
+            return found;
+        }
+    }
+    fail(DXGI_ERROR_UNSUPPORTED,__LINE__);
+}
+bool clientScreenRect(HWND hwnd,RECT& screen){
+    RECT client{};
+    if(!GetClientRect(hwnd,&client))return false;
+    POINT origin{0,0};
+    if(!ClientToScreen(hwnd,&origin))return false;
+    const LONG w=client.right-client.left,h=client.bottom-client.top;
+    if(w<2||h<2)return false;
+    screen={origin.x,origin.y,origin.x+w,origin.y+h};
+    return true;
+}
+// Desktop Duplication returns the hardware cursor separately. Draw the
+// current system cursor into a BGRA GDI-compatible copy of the frame so the
+// stream matches Windows Graphics Capture, including custom game cursors.
+void drawCursor(ID3D11Texture2D* texture,const RECT& bounds){
+    CURSORINFO cursor{sizeof(cursor)};
+    if(!GetCursorInfo(&cursor)||!(cursor.flags&CURSOR_SHOWING)||!cursor.hCursor)return;
+    ICONINFO icon{};
+    if(!GetIconInfo(cursor.hCursor,&icon))return;
+    const LONG x=cursor.ptScreenPos.x-bounds.left-LONG(icon.xHotspot);
+    const LONG y=cursor.ptScreenPos.y-bounds.top-LONG(icon.yHotspot);
+    if(icon.hbmMask)DeleteObject(icon.hbmMask);
+    if(icon.hbmColor)DeleteObject(icon.hbmColor);
+    com_ptr<IDXGISurface1> surface;
+    if(FAILED(texture->QueryInterface(__uuidof(IDXGISurface1),surface.put_void())))return;
+    HDC dc=nullptr;
+    if(FAILED(surface->GetDC(FALSE,&dc))||!dc)return;
+    DrawIconEx(dc,x,y,cursor.hCursor,0,0,0,nullptr,DI_NORMAL);
+    surface->ReleaseDC(nullptr);
+}
+
 struct Session {
     Owner owner;
     std::atomic<uint64_t> size{0};
@@ -238,6 +310,7 @@ struct Session {
     std::shared_ptr<Texture> latest;
     bool queued=false,waiting=false;
     uint32_t windowWaitMs=0;
+    bool dxgi=false;
     uint32_t failedAt=0;
     DWORD failure=0;
     bool stopping() const { return WaitForSingleObject(stop.get(),0)!=WAIT_TIMEOUT; }
@@ -429,11 +502,191 @@ struct Session {
             }
         }
     }
+    // DXGI Desktop Duplication fallback for full-screen games that bypass
+    // DWM composition. It captures the game's monitor, crops to the client
+    // rectangle on the GPU and composites the hardware cursor into the frame.
+    void captureDxgi(){
+        if(stopping())return;
+        owner.verify();
+        PhysicalPixels physical;
+        if(stopping())return;
+        const auto opened=GetTickCount64();
+        if(!waitForWindow(opened+1250))return;
+        auto target=findOutput(owner.hwnd());
+        Converter gpu(target.adapter.get());
+        if(!waitForWindow(opened+1250))return;
+        if(!owner.valid())fail(E_ACCESSDENIED,__LINE__);
+        RECT bounds=target.bounds;
+        uint32_t width=target.width,height=target.height;
+        RECT screen{};
+        if(!clientScreenRect(owner.hwnd(),screen))fail(E_INVALIDARG,__LINE__);
+        if(screen.left<bounds.left||screen.top<bounds.top||
+           screen.right>bounds.right||screen.bottom>bounds.bottom)
+            fail(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),__LINE__);
+        com_ptr<IDXGIOutputDuplication> duplicator;
+        checked(target.output->DuplicateOutput(gpu.device.get(),duplicator.put()));
+        com_ptr<ID3D11Texture2D> compose,desktop;
+        const auto allocateTextures=[&]{
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width=width;desc.Height=height;desc.MipLevels=1;desc.ArraySize=1;
+            desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
+            desc.Usage=D3D11_USAGE_DEFAULT;
+            desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+            desc.MiscFlags=D3D11_RESOURCE_MISC_GDI_COMPATIBLE;
+            com_ptr<ID3D11Texture2D> nextCompose,nextDesktop;
+            checked(gpu.device->CreateTexture2D(&desc,nullptr,nextCompose.put()));
+            desc.MiscFlags=0;
+            checked(gpu.device->CreateTexture2D(&desc,nullptr,nextDesktop.put()));
+            compose=std::move(nextCompose);desktop=std::move(nextDesktop);
+        };
+        allocateTextures();
+        LARGE_INTEGER frequency{};
+        if(!QueryPerformanceFrequency(&frequency)||frequency.QuadPart<=0)fail(E_FAIL,__LINE__);
+        const auto nowUs=[&]()->int64_t{
+            LARGE_INTEGER ticks{};
+            QueryPerformanceCounter(&ticks);
+            const uint64_t value=uint64_t(ticks.QuadPart),f=uint64_t(frequency.QuadPart);
+            return int64_t((value/f)*1000000ull+(value%f)*1000000ull/f);
+        };
+        bool haveDesktop=false,dirty=false,pointerVisible=false;
+        int64_t lastRenderUs=0,lastTimestampUs=0;
+        const auto render=[&](){
+            if(!haveDesktop||stopping())return;
+            RECT current{};
+            if(!clientScreenRect(owner.hwnd(),current)){
+                if(IsIconic(owner.hwnd())||!IsWindowVisible(owner.hwnd()))return;
+                fail(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),__LINE__);
+            }
+            if(current.left<bounds.left||current.top<bounds.top||
+               current.right>bounds.right||current.bottom>bounds.bottom)
+                fail(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),__LINE__);
+            const RECT crop={current.left-bounds.left,current.top-bounds.top,
+                current.right-bounds.left,current.bottom-bounds.top};
+            const auto size=this->size.load();
+            gpu.configure(width,height,crop,uint32_t(size>>32),uint32_t(size));
+            gpu.context->CopyResource(compose.get(),desktop.get());
+            gpu.context->Flush();
+            if(pointerVisible)drawCursor(compose.get(),bounds);
+            const auto result=gpu.convert(compose.get());
+            if(result){
+                auto stamp=nowUs();
+                if(stamp<=lastTimestampUs)stamp=lastTimestampUs+1;
+                lastTimestampUs=stamp;
+                result->timestampUs=stamp;
+                send(std::move(result));
+                dirty=false;
+            }
+            lastRenderUs=nowUs();
+        };
+        unsigned lost=0;
+        while(owner.valid()&&!stopping()){
+            if(IsIconic(owner.hwnd())||!IsWindowVisible(owner.hwnd())){
+                dirty=false;
+                if(WaitForSingleObject(stop.get(),50)!=WAIT_TIMEOUT)break;
+                continue;
+            }
+            DWORD affinity=0;
+            if(GetWindowDisplayAffinity(owner.hwnd(),&affinity)&&affinity!=WDA_NONE)
+                fail(E_ACCESSDENIED,__LINE__);
+            DWORD timeout=15;
+            if(dirty&&haveDesktop){
+                const auto remaining=lastRenderUs+16667-nowUs();
+                if(remaining<=0){render();continue;}
+                timeout=static_cast<DWORD>(std::max<int64_t>(1,std::min<int64_t>(15,remaining/1000)));
+            }
+            DXGI_OUTDUPL_FRAME_INFO info{};
+            com_ptr<IDXGIResource> resource;
+            const HRESULT acquired=duplicator->AcquireNextFrame(timeout,&info,resource.put());
+            if(acquired==DXGI_ERROR_WAIT_TIMEOUT){
+                if(dirty&&haveDesktop&&nowUs()-lastRenderUs>=16667)render();
+                continue;
+            }
+            if(acquired==DXGI_ERROR_ACCESS_LOST||acquired==DXGI_ERROR_INVALID_CALL){
+                if(++lost>5)fail(acquired,__LINE__);
+                duplicator=nullptr;
+                HRESULT last=acquired;
+                int transient=0;
+                // The duplication interface is invalidated by a mode change,
+                // desktop switch or secure desktop. Recreate it and pause
+                // while Windows shows UAC instead of failing immediately.
+                for(;;){
+                    if(stopping()||!owner.valid())break;
+                    HRESULT nextError=S_OK;
+                    try{
+                        auto next=findOutput(owner.hwnd());
+                        DXGI_ADAPTER_DESC a{},b{};
+                        checked(target.adapter->GetDesc(&a));
+                        checked(next.adapter->GetDesc(&b));
+                        if(a.AdapterLuid.LowPart!=b.AdapterLuid.LowPart||
+                           a.AdapterLuid.HighPart!=b.AdapterLuid.HighPart)
+                            nextError=DXGI_ERROR_UNSUPPORTED;
+                        else{
+                            const bool moved=next.bounds.left!=bounds.left||next.bounds.top!=bounds.top||
+                                next.bounds.right!=bounds.right||next.bounds.bottom!=bounds.bottom;
+                            if(moved){
+                                bounds=next.bounds;width=next.width;height=next.height;
+                                compose=nullptr;desktop=nullptr;
+                                allocateTextures();
+                            }
+                            com_ptr<IDXGIOutputDuplication> replacement;
+                            nextError=next.output->DuplicateOutput(gpu.device.get(),replacement.put());
+                            if(SUCCEEDED(nextError)){
+                                target.adapter=next.adapter;target.output=next.output;
+                                target.bounds=next.bounds;target.width=next.width;target.height=next.height;
+                                duplicator=std::move(replacement);
+                            }
+                        }
+                    }catch(hresult_error const& error){nextError=error.code();}
+                    if(SUCCEEDED(nextError)&&duplicator){
+                        haveDesktop=false;dirty=false;lastRenderUs=0;lost=0;
+                        break;
+                    }
+                    last=nextError;
+                    if(last==E_ACCESSDENIED){
+                        if(WaitForSingleObject(stop.get(),200)!=WAIT_TIMEOUT)break;
+                        continue;
+                    }
+                    if(last==DXGI_ERROR_NOT_CURRENTLY_AVAILABLE||last==DXGI_ERROR_ACCESS_LOST||
+                       last==DXGI_ERROR_SESSION_DISCONNECTED){
+                        if(++transient>5)fail(last,__LINE__);
+                        if(WaitForSingleObject(stop.get(),100u*transient)!=WAIT_TIMEOUT)break;
+                        continue;
+                    }
+                    fail(last,__LINE__);
+                }
+                if(stopping()||!owner.valid())return;
+                if(!duplicator)fail(last,__LINE__);
+                continue;
+            }
+            if(FAILED(acquired))fail(acquired,__LINE__);
+            lost=0;
+            com_ptr<ID3D11Texture2D> frameTexture;
+            if(resource)frameTexture=resource.as<ID3D11Texture2D>();
+            pointerVisible=info.PointerPosition.Visible!=FALSE;
+            const bool desktopChanged=info.LastPresentTime.QuadPart!=0||
+                info.AccumulatedFrames>0||!haveDesktop;
+            const bool pointerChanged=info.LastMouseUpdateTime.QuadPart!=0||
+                info.PointerShapeBufferSize>0;
+            if(desktopChanged&&frameTexture){
+                D3D11_TEXTURE2D_DESC frame{};
+                frameTexture->GetDesc(&frame);
+                if(frame.Width!=width||frame.Height!=height||frame.Format!=DXGI_FORMAT_B8G8R8A8_UNORM){
+                    duplicator->ReleaseFrame();
+                    fail(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),__LINE__);
+                }
+                gpu.context->CopyResource(desktop.get(),frameTexture.get());
+                haveDesktop=true;dirty=true;
+            }
+            if(pointerChanged&&haveDesktop)dirty=true;
+            duplicator->ReleaseFrame();
+            if(dirty&&haveDesktop&&nowUs()-lastRenderUs>=16667)render();
+        }
+    }
     void run(){
         DWORD status=0;
         try{
             init_apartment(apartment_type::multi_threaded);
-            try{capture();}catch(...){status=to_hresult();}
+            try{if(dxgi)captureDxgi();else capture();}catch(...){status=to_hresult();}
             // A standalone host can tear down the last MTA between two
             // captures. Never retain cached WinRT factories past that point.
             winrt::clear_factory_cache();
@@ -506,9 +759,10 @@ bool dimensions(napi_env env,napi_value* args,uint64_t& size){
     size=(uint64_t(w)<<32)|h;
     return true;
 }
-napi_value start(napi_env env,napi_callback_info info){
+napi_value startSession(napi_env env,napi_callback_info info,bool dxgi){
     size_t count=8;napi_value args[8];bool exact=false;
-    if(active||fn_get_cb_info(env,info,&count,args,nullptr,nullptr)!=napi_ok||(count!=7&&count!=8))return number(env,0);
+    if(active||fn_get_cb_info(env,info,&count,args,nullptr,nullptr)!=napi_ok||
+       (dxgi?count!=7:(count!=7&&count!=8)))return number(env,0);
     auto s=std::make_unique<Session>();
     auto& w=s->owner;
     uint64_t size;
@@ -516,7 +770,7 @@ napi_value start(napi_env env,napi_callback_info info){
        fn_get_value_uint32(env,args[1],&w.pid)!=napi_ok||fn_get_value_uint32(env,args[2],&w.tid)!=napi_ok||
        fn_get_value_bigint_uint64(env,args[3],&w.created,&exact)!=napi_ok||!exact||
        !dimensions(env,args+4,size))return number(env,0);
-    s->size=size;
+    s->size=size;s->dxgi=dxgi;
     if(count==8&&(fn_get_value_uint32(env,args[6],&s->windowWaitMs)!=napi_ok||
        s->windowWaitMs>11000))return number(env,0);
     napi_value name;
@@ -534,6 +788,8 @@ napi_value start(napi_env env,napi_callback_info info){
     }
     return number(env,1);
 }
+napi_value start(napi_env env,napi_callback_info info){return startSession(env,info,false);}
+napi_value startDxgi(napi_env env,napi_callback_info info){return startSession(env,info,true);}
 napi_value resize(napi_env env,napi_callback_info info){
     napi_value args[2];size_t n=2;uint64_t size;
     if(!active||active->stopping()||fn_get_cb_info(env,info,&n,args,nullptr,nullptr)!=napi_ok||n!=2||!dimensions(env,args,size))return number(env,0);
@@ -566,6 +822,6 @@ NAPI_MODULE_INIT(){
         napi_value fn;fn_create_function(env,name,NAPI_AUTO_LENGTH,cb,nullptr,&fn);fn_set_named_property(env,exports,name,fn);
     };
     fn_set_named_property(env,exports,"windowWait",number(env,1));
-    bind("start",start);bind("stop",stop);bind("release",release);bind("resize",resize);bind("idle",idle);
+    bind("start",start);bind("startDxgi",startDxgi);bind("stop",stop);bind("release",release);bind("resize",resize);bind("idle",idle);
     return exports;
 }

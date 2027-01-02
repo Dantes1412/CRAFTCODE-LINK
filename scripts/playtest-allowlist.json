@@ -68,7 +68,7 @@
   "src/renderer": [
     "account-address.mjs", "account-entry.mjs", "ai-diagnostics.mjs", "app.mjs", "attachment-draft.mjs",
     "audio-output-controls.mjs", "audio-stats.mjs", "audio.mjs", "avatar-crop.mjs", "call-access.mjs",
-    "camera-call-layout.mjs", "camera-call.css", "camera-capture.mjs", "capture.mjs", "chat-address.mjs",
+    "camera-call-layout.mjs", "camera-call.css", "camera-capture.mjs", "capture-method.mjs", "capture.mjs", "chat-address.mjs",
     "chat-attachments.mjs", "chat-composer.mjs", "chat-context.mjs", "chat-emoji.mjs", "chat-glyphs.mjs",
     "chat-input.css", "chat-links.mjs", "chat-player.mjs", "chat-record.mjs", "chat-view.css",
     "chat-view.mjs", "chat-waveform.mjs", "community.css", "connection-status.mjs", "contact-list.mjs",
@@ -84,7 +84,7 @@
     "locale.mjs", "media-relay-route.mjs", "network-journal.mjs", "notification-sounds.mjs",
     "output-ceiling.mjs", "participant-mix.mjs", "participant-sound-menu.mjs", "peer-ice.mjs", "peer.mjs",
     "photo-viewer.mjs", "play-controller.mjs", "play-direct.mjs", "play-input.mjs", "play-ownership.mjs",
-    "play-adapter.css", "play-adapter.mjs", "play-controller-test.mjs", "play-fresh-frame.mjs", "play-overlay.css", "play-overlay.mjs", "play-view.mjs", "play-panel.mjs", "play-seats.mjs", "play-turns.mjs", "play-wire.mjs", "play-xbox.mjs", "play.css", "player-controls.mjs",
+    "play-adapter.css", "play-adapter.mjs", "play-controller-test.mjs", "play-fresh-frame.mjs", "play-overlay.css", "play-overlay.mjs", "play-view.mjs", "play-rumble.mjs", "play-panel.mjs", "play-seats.mjs", "play-turns.mjs", "play-wire.mjs", "play-xbox.mjs", "play.css", "player-controls.mjs",
     "private-chat.css", "private-chat.mjs", "profile-appearance.css", "profile-appearance.mjs",
     "profile-name.mjs", "profile-welcome.mjs", "provider-probe.mjs", "providers.mjs", "relay-settings.mjs",
     "request-notices.mjs", "room-code.mjs", "room-directory.mjs", "room-files.mjs", "room-hub.mjs",

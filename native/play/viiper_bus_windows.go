@@ -123,7 +123,7 @@ func (b *viiperBus) plug(serial uint32, active func() bool) (bool, bool) {
 }
 
 // Drain feedback throughout the grant, including while input is idle.
-// No rumble data or controls are sent back to guests.
+// The stream loop forwards changes to the helper protocol; guests receive them.
 func (b *viiperBus) readFeedback() {
 	defer close(b.finished)
 	for {
@@ -138,6 +138,8 @@ func (b *viiperBus) readFeedback() {
 		}
 	}
 }
+
+func (b *viiperBus) feedbackEvents() <-chan [2]byte { return b.feedback }
 
 func (b *viiperBus) live() bool {
 	if b.stream == nil || !b.attached || b.closed {

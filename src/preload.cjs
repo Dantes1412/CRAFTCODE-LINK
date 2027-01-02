@@ -21,6 +21,9 @@ if(nativeFrames){
   ipcRenderer.on('craftlink:wgc-waiting',(_,token)=>{
     if(gameTokens.has(token))window.postMessage({kind:'link-wgc',token,waiting:true},'*');
   });
+  ipcRenderer.on('craftlink:capture-error',(_,token,method,code)=>{
+    if(gameTokens.has(token))window.postMessage({kind:'link-wgc',token,error:{method,code}},'*');
+  });
   ipcRenderer.on('craftlink:wgc-ended',(_,token)=>{
     if(gameTokens.delete(token))window.postMessage({kind:'link-wgc',token,ended:true},'*');
   });
@@ -79,6 +82,8 @@ const api = {
   desktopHelp: action=>invoke('desktop-help',action),
   helpBoard: options=>invoke('help-board',options),
   playAdapter: action=>invoke('play-adapter',action),
+  playAdapterInfo: ()=>invoke('play-adapter-info'),
+  playXinput: options=>invoke('play-xinput',options),
   playDriver: action=>invoke('play-driver',action),
   play: options=>invoke('play',options),
   streamAudio: (op,token) => invoke('stream-audio',{op,token}),

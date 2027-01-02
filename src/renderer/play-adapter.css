@@ -51,6 +51,14 @@
 #virtualPadStatus[data-state=enabled] {color:var(--accent)}
 #virtualPadStatus:is([data-state=forced],[data-state=blocked],[data-state=absent]) {color:var(--warning)}
 #virtualPadCard .adapter-actions {padding:0 18px 10px}
+#adapterInfoRows {padding:12px 18px 16px;margin:0}
+#adapterInfoRows p {margin:4px 0;overflow-wrap:anywhere}
+#adapterInfoRows strong {color:var(--text)}
+#xinputSettingCard {padding-bottom:10px}
+#xinputEnabledStatus[data-state=on] {color:var(--accent)}
+#xinputEnabledStatus[data-state=error] {color:var(--warning)}
+#playXboxGate {display:grid;gap:8px}
+#playXboxGate[hidden] {display:none}
 @container (max-width:430px) {
   .adapter-header,.adapter-row,#adapterMode {padding:12px;gap:8px}
   .adapter-mode-buttons {width:100%;flex-wrap:wrap}

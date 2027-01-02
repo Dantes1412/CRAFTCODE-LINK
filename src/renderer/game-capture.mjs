@@ -7,6 +7,7 @@ if(typeof window!=='undefined')window.addEventListener('message',event=>{
   const capture=sessions.get(token);
   if(!capture){frame?.close();return;}
   if(ended)capture.end(true);
+  else if(event.data.error)capture.issue(event.data.error);
   else if(frame instanceof VideoFrame)void capture.accept(frame);
   else if(event.data.waiting===true)capture.waitForWindow();
 });
@@ -54,7 +55,7 @@ export function gameSize(height,apply){
   };
 }
 
-export async function captureGame(api,token,{width,height},signal,onWaiting=()=>{}){
+export async function captureGame(api,token,{width,height,captureMethod='auto'},signal,onWaiting=()=>{},onIssue=()=>{}){
   if(!api.gameCapture||typeof MediaStreamTrackGenerator!=='function'||typeof VideoFrame!=='function'||
     !token||signal.aborted)return null;
   let track,writer;
@@ -62,7 +63,9 @@ export async function captureGame(api,token,{width,height},signal,onWaiting=()=>
     track=new MediaStreamTrackGenerator({kind:'video'});
     writer=track.writable.getWriter();
   }catch{track?.stop();return null;}
-  let first,timer,done=false,writing=false,live=false,waiting=false;
+  const method=captureMethod==='dxgi'?'dxgi':'wgc';
+  const requested=['auto','wgc','dxgi'].includes(captureMethod)?captureMethod:'auto';
+  let first,timer,done=false,writing=false,live=false,waiting=false,issueSeen=false;
   const opened=performance.now();
   const started=new Promise(resolve=>{first=resolve;});
   const send=(op,params={})=>api.gameCapture({op,token,...params}).catch(()=>false);
@@ -72,6 +75,15 @@ export async function captureGame(api,token,{width,height},signal,onWaiting=()=>
   };
   const session={
     ...gameSize(height,dimensions=>send('resize',dimensions)),
+    method,lastFrameAt:null,
+    frameAge(now=performance.now()){
+      return this.lastFrameAt===null?null:Math.max(0,now-this.lastFrameAt);
+    },
+    issue(error){
+      if(done||issueSeen||!error||typeof error!=='object')return;
+      issueSeen=true;
+      try{onIssue({method:error.method==='dxgi'?'dxgi':'wgc',code:Number(error.code)>>>0});}catch{}
+    },
     waitForWindow(){
       if(done||live||waiting||writing||session.height)return;
       waiting=true;
@@ -83,6 +95,7 @@ export async function captureGame(api,token,{width,height},signal,onWaiting=()=>
       if(done||writing){frame.close();return;}
       writing=true;
       try{
+        session.lastFrameAt=performance.now();
         session.height=frame.displayHeight;
         // A launcher can turn into a QHD game on the same track. Remember
         // the largest real frame for codec selection only. Network scaling
@@ -114,7 +127,7 @@ export async function captureGame(api,token,{width,height},signal,onWaiting=()=>
   timer=setTimeout(cancel,2400);
   let confirmed=false;
   try{
-    if(await send('start',{width,height})&&await started&&!done){
+    if(await send('start',{width,height,captureMethod:requested})&&await started&&!done){
       clearWait();
       if(!done)confirmed=await send('ready');
       if(confirmed&&!done){

@@ -137,6 +137,7 @@ let storageLocationController;
   }catch(error){dialog.showErrorBox(tr('Не удалось открыть данные LINK'),require('./storage-location.cjs').storageError(error).message);app.exit(1);return;}
 }
 const graphics=require('./graphics.cjs').createGraphics(app);
+const xinputSetting=require('./play/xbox.cjs').xinputStore({directory:app.getPath('userData')});
 app.on('gpu-info-update',()=>sendEvent({type:'graphics-updated'}));
 app.on('second-instance', () => reveal(mainWindow));
 
@@ -409,12 +410,13 @@ function registerIPC() {
     power:power?.powerMode,kit:gamepadKit,
     enabled:()=>isolatedPlaytest&&process.platform==='win32'&&process.arch==='x64'&&!quitting&&trustedContents(mainWindow?.webContents),
     focused:()=>mainWindow?.isFocused()&&mainWindow.isVisible()&&!mainWindow.isMinimized(),
-    available:()=>!currentRoom&&!roomTransition&&!play?.releasing()&&!direct?.gameRoom&&!direct?.updateBlocker()&&!updates?.launching,
+    available:()=>!currentRoom&&!roomTransition&&!play?.releasing()&&!direct?.gameRoom&&!direct?.updateBlocker()&&!updates?.launching&&!play?.snapshot()?.peers.some(p=>p.grant),
     online:()=>direct?.allowsPublicLookup()===true,english:()=>uiLanguage.current==='en',
     confirm:async options=>(await dialog.showMessageBox(mainWindow,options)).response===1,
     notify:sendEvent,openExternal:url=>shell.openExternal(url)
   });
   handle('play-adapter',action=>controllerSetup.run(action));
+  handle('play-adapter-info',()=>require('./play/adapter-setup.cjs').adapterInfo({appVersion:app.getVersion()}));
   // Local, explicitly confirmed switch of the reviewed XInput drivers. One
   // action stops every active grant first, then asks the pinned elevated
   // component; success is reported only after the state is re-read.
@@ -436,6 +438,18 @@ function registerIPC() {
     notify:state=>{sendEvent({type:'play-driver',state});play?.xboxReset?.();}
   });
   handle('play-driver',action=>driverSetup.run(action));
+  // The local XInput preference stays off by default. Turning it off never
+  // drops active virtual controllers; the owner revokes them first.
+  const xinputSetup=require('./play/xbox.cjs').xinputControl({store:xinputSetting,
+    active:()=>!!(play?.snapshot?.()?.peers||[]).some(p=>p.grant&&p.mode==='xbox')||!!play?.releasing?.()});
+  handle('play-xinput',raw=>{
+    const reply=xinputSetup.run(raw);
+    if(reply.state==='ok'&&raw?.op==='set'){
+      sendEvent({type:'play-xinput',enabled:reply.enabled});
+      play?.refresh?.();
+    }
+    return reply;
+  });
   handle('desktop-help',require('./assistance/desktop.cjs').desktopHelp({
     current:()=>direct?.assistancePair(),
     focused:()=>process.platform==='win32'&&!!mainWindow?.isFocused()&&mainWindow.isVisible()&&!mainWindow.isMinimized()&&trustedContents(mainWindow.webContents),
@@ -444,7 +458,7 @@ function registerIPC() {
     english:()=>uiLanguage.current==='en',
     confirm:async options=>(await dialog.showMessageBox(mainWindow,options)).response===1
   }));
-  play=require('./play/ipc.cjs').playIPC({openPower:power?()=>power.openPower():undefined,handle,delivery:kind=>diagnostics.delivery(kind),pairs:()=>direct?.playPairs(),route:peer=>direct?.playRoute(peer),mayRestore:r=>direct?.mayRestorePlay(r)===true,emit:sendEvent,
+  play=require('./play/ipc.cjs').playIPC({openPower:power?()=>power.openPower():undefined,handle,delivery:kind=>diagnostics.delivery(kind),pairs:()=>direct?.playPairs(),route:peer=>direct?.playRoute(peer),mayRestore:r=>direct?.mayRestorePlay(r)===true,emit:sendEvent,xinputEnabled:()=>process.platform==='linux'||xinputSetting.get(),
     ...(process.platform==='linux'?{
       platform:'linux',
       checkXbox:(target,signal)=>require('./play/xbox.cjs').checkXbox(target,signal,undefined,{markerPath:xboxMarker}),

@@ -28,7 +28,14 @@ function setupPrompt(action,en,kit=false){
         'Windows запросит разрешение на удаление службы LINK. Если LINK отключил контроллер, он будет включён снова. Общий драйвер останется установленным.');
     return {type:'warning',title:'CRAFTCODE LINK · USB/IP',message,detail,buttons:[en?'Cancel':'Отмена',label],defaultId:0,cancelId:0};
   }
-  const install=action==='install',remove=action==='remove';
+  const install=action==='install',remove=action==='remove',removeAll=action==='remove-driver';
+  if(removeAll){
+    return {type:'warning',title:'CRAFTCODE LINK · XInput',
+      message:en?'Remove LINK components and the shared usbip-win2 driver?':'Удалить компоненты LINK и общий драйвер usbip-win2?',
+      detail:en?'LINK removes its copy of VIIPER and runs the signed usbip-win2 uninstaller with administrator approval. Other apps that use USB/IP will lose the virtual USB/IP controller. LINK does not remove ViGEmBus: if you installed it earlier and no other app needs it, uninstall ViGEmBus separately in Windows apps. Only continue if no call, Game LAN session, transfer or guest controller is active.':
+        'LINK удалит свою копию VIIPER и запустит подписанный деинсталлятор usbip-win2 с правами администратора. Другие программы, использующие USB/IP, потеряют виртуальный контроллер USB/IP. LINK не удаляет ViGEmBus: если вы устанавливали его ранее и он не нужен другим программам, удалите ViGEmBus отдельно через «Приложения Windows». Продолжайте, только если нет звонка, игровой LAN, передачи файлов и активных геймпадов гостей.',
+      buttons:en?['Cancel','Remove components']:['Отмена','Удалить компоненты'],defaultId:0,cancelId:0};
+  }
   const label=remove?(en?'Remove VIIPER':'Удалить VIIPER'):install?(en?'Enable XInput':'Включить XInput'):(en?'Repair':'Восстановить');
   const message=remove?(en?'Remove the LINK copy of VIIPER?':'Удалить копию VIIPER для LINK?'):
     (en?'Prepare a second controller for local co-op?':'Настроить второй геймпад для локальной игры?');
@@ -46,7 +53,7 @@ function setupPrompt(action,en,kit=false){
 // Main window only. The overlay and remote input protocol have no capability
 // to download code, supply paths, resolve a consent prompt or open Settings.
 function adapterControl({enabled,focused,available,online,confirm,english,notify,openExternal,power,kit,
-  probe=nativeCheck,create=require('./adapter-setup.cjs').adapterSetup}){
+  probe=nativeCheck,driverState=()=>require('./driver.cjs').checkDriver(),create=require('./adapter-setup.cjs').adapterSetup}){
   let pending=null;
   const live=task=>!!task&&pending===task&&!task.cancelled;
   const hasSource=()=>!!kit||online();
@@ -66,7 +73,7 @@ function adapterControl({enabled,focused,available,online,confirm,english,notify
   }
   async function run(action){
     const mode=action==='automatic'||action==='compatible';
-    if(!(power&&mode)&&!['check','install','repair','remove','apps','cancel'].includes(action))return {state:'error'};
+    if(!(power&&mode)&&!['check','install','repair','remove','remove-driver','apps','cancel'].includes(action))return {state:'error'};
     if(!enabled())return {state:'unsupported'};
     if(action==='cancel'){
       if(!pending?.downloading)return {state:'busy'};
@@ -77,12 +84,18 @@ function adapterControl({enabled,focused,available,online,confirm,english,notify
     const task=pending={change};
     try{
       if(setup&&!hasSource())return {state:'offline'};
-      if(action!=='apps'&&action!=='remove'){
+      if(action!=='apps'&&action!=='remove'&&action!=='remove-driver'){
         const guard=await probe();
         if(guard.state!=='ok')return guard;
       }
       if(!live(task))return {state:'cancelled'};
-      if(power&&(mode||action==='remove')){
+      if(action==='remove-driver'){
+        let current='unsupported';
+        try{current=await driverState();}catch{}
+        if(!live(task))return {state:'cancelled'};
+        if(current==='forced')return {state:'forced'};
+      }
+      if(power&&(mode||action==='remove'||action==='remove-driver')){
         const before=await power('check');
         if(!live(task)||!available())return {state:'cancelled'};
         if(action==='compatible'?before.mode!=='automatic':before.mode!=='compatible')return {state:'busy'};
@@ -98,7 +111,7 @@ function adapterControl({enabled,focused,available,online,confirm,english,notify
         if(changed.state!=='ok')return {state:changed.state};
       }
       const reply=await manager.run(mode?'check':action);
-      if(power&&live(task)&&['check','repair','install','remove','automatic','compatible'].includes(action)){
+      if(power&&live(task)&&['check','repair','install','remove','remove-driver','automatic','compatible'].includes(action)){
         Object.assign(reply,await power('check'));
         if(mode&&reply.mode!==action)return {state:'error'};
       }

@@ -76,6 +76,8 @@ const files=Object.freeze({
   'resources/app/src/renderer/diagnostic-recorder.css':['application-source',miB],
   'resources/app/src/renderer/diagnostic-media.mjs':['application-source',miB],
   'resources/app/src/renderer/play-ownership.mjs':['application-source',miB],
+  'resources/app/src/renderer/capture-method.mjs':['application-source',miB],
+  'resources/app/src/renderer/play-rumble.mjs':['application-source',miB],
   'resources/app/src/renderer/play-panel.mjs':['application-source',miB],
   'resources/app/src/renderer/play-seats.mjs':['application-source',miB],
   'resources/app/src/renderer/play-input.mjs':['application-source',miB],

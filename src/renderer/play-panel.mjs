@@ -8,6 +8,7 @@ import {controllerFigure} from './input-diagrams.mjs';
 import {hostingPanel} from './play-ownership.mjs';
 import {roomOverlay} from './play-overlay.mjs';
 import {seatPanel,recipientSelection,seatFocus} from './play-seats.mjs';
+import {createRumblePlayer} from './play-rumble.mjs';
 
 const t=(ru,en)=>language==='en'?en:ru;
 const title=t('Играть вместе','Play together');
@@ -47,10 +48,18 @@ const linuxReasons={
   'xbox-unavailable':t('Устройство /dev/uinput недоступно. Проверьте систему или установите LINK заново.','/dev/uinput is unavailable. Check the system or reinstall LINK.'),
   'xbox-disabled':t('Геймпады отключены принудительно. Включите их в Настройки → Геймпады.','Gamepads are force-disabled. Turn them back on in Settings → Controllers.')
 };
+const releaseUncertainText=()=>t('Не удалось подтвердить освобождение ввода на ведущем ПК. Перезапустите LINK на ведущем ПК, затем повторите.','Could not confirm that input was released on the host PC. Restart LINK on the host PC, then try again.');
 export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,invite,gameView,directTrack,delegationChanged,preserveDirectWatch}){
   let snapshot={peers:[],sharing:false},armed='',disarm=null,accepted='',controller=null,busy=false,xboxOffBusy=false;
   let permissionKey='',seatToken='',capability='',rosterKey='',chromeToken=null;
   const linux=()=>state.environment?.platform==='linux';
+  const rumblePlayer=createRumblePlayer(()=>{
+    if(!controller)return null;
+    try{
+      const pad=navigator.getGamepads()[controller.index];
+      return pad?.connected&&pad.id===controller.id?pad:null;
+    }catch{return null;}
+  });
   const xboxLabel=()=>linux()?t('Виртуальный геймпад','Virtual gamepad'):labels.xbox;
   const modeLabel=m=>m==='xbox'?xboxLabel():labels[m];
   const modeDetails=m=>m==='xbox'?xboxLabel():details[m];
@@ -192,6 +201,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
   }
   function disarmSurface(keep=false){
     const active=!!armed||!!accepted;
+    rumblePlayer.stop();
     disarm?.();disarm=null;armed='';centerPad=false;
     $('playMini').hidden=true;$('playMini').replaceChildren();
     if(!keep){
@@ -579,7 +589,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       $('playConsent').textContent=ready&&own.mode==='xbox'?
         (linux()?
           t('Оба стика, курки и кнопки передаются на виртуальный геймпад ведущего. Для продолжения после паузы нажмите «Продолжить». Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану.','Both sticks, triggers and buttons go to the host’s virtual gamepad. After a pause select Resume. For local games without anti-cheat only: using it in online games with anti-cheat may lead to a block or ban.'):
-          t('Оба стика, курки и кнопки передаются на системный геймпад ведущего. Для продолжения после паузы нажмите «Продолжить».','Both sticks, triggers and buttons go to a system controller on the host PC. After a pause select Resume.')):
+          t('Оба стика, курки и кнопки передаются на системный геймпад ведущего (виртуальный Xbox 360). Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану. Для продолжения после паузы нажмите «Продолжить».','Both sticks, triggers and buttons go to a system controller on the host PC (a virtual Xbox 360). For local games without anti-cheat only: using it in online games with anti-cheat may lead to a block or ban. After a pause select Resume.')):
         ready&&own.text?
         t('Щёлкните в поле на странице или в документе. Если ведущий разрешил поиск в Chrome, щёлкните по тексту адресной строки, введите запрос и нажмите Enter. Пауза отменяет печать.','Click a field on the page or in a document. If the host allowed Chrome search, click the text in the address bar, type a query and press Enter. Pausing ends typing access.'):
         ready&&own.keysForPad?
@@ -693,10 +703,23 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     // Several XInput controllers may play at once, each on its own seat;
     // every other mode still owns the window alone.
     const xboxTaken=displayed.some(g=>g.mode!=='xbox');
+    const xboxGated=snapshot.xinputEnabled===false;
+    const xboxInput=modes.find(m=>m.value==='xbox');
     for(const input of modes){
       const gameOnly=assisting&&input.value==='xbox';
-      input.parentElement.hidden=gameOnly;
-      input.disabled=(input.value==='xbox'?xboxTaken:taken)||gameOnly;
+      const gated=input.value==='xbox'&&xboxGated;
+      input.parentElement.hidden=gameOnly||gated;
+      input.disabled=(input.value==='xbox'?xboxTaken||gated:taken)||gameOnly;
+    }
+    if(xboxGated&&xboxInput?.checked){
+      const fallback=modes.find(m=>m.value==='actions'&&!m.disabled);
+      if(fallback)fallback.checked=true;
+    }
+    const gate=$('playXboxGate');
+    if(gate){
+      gate.hidden=!xboxGated||!selected||!verified||assisting;
+      const gateText=$('playXboxGateText');
+      if(gateText)gateText.textContent=t('XInput выключен на этом ПК. Включите «Разрешить XInput на этом ПК» в настройках геймпадов, чтобы предлагать виртуальный Xbox 360.','XInput is off on this PC. Turn on Allow XInput on this PC in controller settings to offer a virtual Xbox 360.');
     }
     $('playSlot').closest('label').hidden=assisting;
     $('playGrant').classList.toggle('assist-window',assisting);
@@ -854,6 +877,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     if(s.reason&&enabled()&&!(s.reason==='stopped'&&(waitingTurn()||host()&&s.peers.some(p=>p.allowed)))){
       const hostSide=host()!==!!s.remote;
       let message=reasonText(s.reason)||t('Доступ к игре отозван.','Game control revoked.');
+      if(s.reason==='device'&&s.uncertain)message=releaseUncertainText();
       if(s.reason==='focus')message=hostSide?t('Ведущий переключился с игры.','The host switched away from the game.'):t('Гость переключился с игры.','The guest switched away from the game.');
       if(s.reason==='stopped')message=hostSide?t('Ведущий отозвал управление.','The host revoked control.'):t('Гость вернул ход.','The guest returned the turn.');
       if(!host()&&wasOffered.size&&!mine){
@@ -1003,6 +1027,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       slot:Number($('playSlot').value),mode:chosen,...(chosen==='xbox'&&$('playXboxConsent').checked?{confirmXbox:true}:{}),...(!$('playTextRow').hidden&&$('playText').checked?
         {text:true,...(!searchRow.hidden&&searchOptIn.checked&&chromeToken===state.playToken?{addressBar:true}:{})}:{})});
     if(result!==true)status.textContent=result==='shortcut'?t('Сочетание Ctrl + Shift + F9 занято. Управление не выдано.','Ctrl + Shift + F9 is in use. Control was not granted.'):
+      snapshot.uncertain?releaseUncertainText():
       chosen==='xbox'?(linux()?
         t('Нет свободного места для геймпада или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free gamepad slot or the player is unavailable. Check free slots and choose another friend.'):
         t('Нет свободного места XInput или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free XInput slot or the player is unavailable. Check free slots and choose another friend.')):
@@ -1071,7 +1096,15 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     modes.find(m=>m.value==='both').checked=true;
     xbox.reset();
   }
-  return {show,chat,close,pauseForSettings,cover,playing,role,delegation,directWatch,windowRecipient,prepareWindow,hasControl:()=>!!active().length,hasSeats:()=>host()&&(active().some(g=>g.retain&&g.phase!=='offered')||snapshot.recovering?.some(p=>p.active&&p.role==='host')),refresh,interrupt,reset,release,changed,leaveView,viewSelected,stageChanged,wire(event){
+  function rumble(event){
+    const mine=local();
+    if(!event||typeof event.grant!=='string'||!mine||mine.grant!==event.grant||mine.mode!=='xbox'||
+       manual||!document.hasFocus()||document.hidden||!['starting','active'].includes(mine.phase)||
+       mine.phase==='active'&&armed!==event.grant||
+       mine.phase==='starting'&&accepted!==event.grant)return false;
+    return rumblePlayer.apply(event.lo,event.hi);
+  }
+  return {show,chat,close,pauseForSettings,cover,playing,role,delegation,directWatch,windowRecipient,prepareWindow,hasControl:()=>!!active().length,hasSeats:()=>host()&&(active().some(g=>g.retain&&g.phase!=='offered')||snapshot.recovering?.some(p=>p.active&&p.role==='host')),refresh,interrupt,reset,release,changed,leaveView,viewSelected,stageChanged,rumble,wire(event){
     return command(event);
   }};
 }

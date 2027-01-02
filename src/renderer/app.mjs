@@ -30,6 +30,7 @@ import {rememberHostWatch,reconcileHostWatch,rememberDelegatedWatch,reconcileDel
   rememberGuestShare,guestShareStatus} from './watch-resume.mjs';
 import {localCaptureFormat, outgoingScreens, videoFormat, playbackProbe} from './stream-inspector.mjs';
 import {captureGame,nativeGame,stopVisual,windowFrameReady} from './game-capture.mjs';
+import {normalizeCaptureMethod,captureErrorText,captureStalled,FREEZE_HINT} from './capture-method.mjs';
 import {bitrateChoice, streamProfile, gameCadence} from './stream-profile.mjs';
 import { RoomMedia, ROLES } from './peer.mjs';
 import {RoomMicrophoneChoice} from './room-microphone.mjs';
@@ -50,7 +51,7 @@ import {language,localizeStatic} from './locale.mjs';
 const api = window.craftlink;
 let internet, direct, workspace, projectUpdates;
 const defaults = { preferFiles:false,identityMode:"auto",playerPinned:false,dnd:false,systemNotices:true,hideNoticeNames:false,streamerPrivacy:false,jabberBlocked:{},directoryFilter:'all',directorySort:'available',jabberFavorites:{},jabberRecent:{}, accountIntroSeen:false, registrationService:'', viewHeight:0, accountProvider:'', publicStun:true, cueEnabled:true, cueVolume:35, proxyOnly:false, name: '', profileNames:{}, address: '', port: 45831, micDevice: '', outputDevice: '', roomOutputVolume:100, micGain: 100, streamGain: 100,
-  cueMessages:true,cueJoined:true,cueEnded:true,echoCancellation: true, noiseSuppression: true, autoGainControl: true, quality: '1080p30', content: 'motion', gameSpeed:true, bitrate: 0,localScreenPreview:'auto' };
+  cueMessages:true,cueJoined:true,cueEnded:true,echoCancellation: true, noiseSuppression: true, autoGainControl: true, quality: '1080p30', content: 'motion', gameSpeed:true, bitrate: 0,localScreenPreview:'auto', captureMethod:'auto' };
 defaults.chatFileLimit=0;
 let settings = { ...defaults };
 try {
@@ -64,6 +65,7 @@ if (!['720p30','720p60','1080p30','1080p60','1440p30','1440p60'].includes(settin
 if (![0,720,1080,1440].includes(settings.viewHeight)) settings.viewHeight=0;
 settings.bitrate = bitrateChoice(settings.bitrate);
 settings.localScreenPreview=localPreviewMode(settings.localScreenPreview);
+settings.captureMethod=normalizeCaptureMethod(settings.captureMethod);
 settings.micGain = Math.min(volumeLimit('voice'), Math.max(0, settings.micGain));
 settings.roomOutputVolume = Math.max(0,Math.min(100,settings.roomOutputVolume));
 
@@ -1226,6 +1228,9 @@ function renderStudio() {
   if(live.hidden)return;
   const capture=track.getSettings();
   $('studioCapture').textContent=localCaptureFormat(capture,state.media?.selfSlot,state.stats,state.shareStarted)||tr('Определяем…');
+  const freezeHint=$('captureFreezeHint'),stalled=captureStalled(nativeGame(track),performance.now());
+  freezeHint.hidden=!stalled;
+  if(stalled)freezeHint.textContent=tr(FREEZE_HINT);
   $('studioSource').textContent=state.shareTitle;
   $('studioSound').textContent=state.withSound?(settings.streamGain===0?tr('Громкость 0%'):state.captureSoundMode==='game'?tr('Только звук игры'):state.captureSoundMode==='application'?tr('Звук приложения'):tr('Звук компьютера')):state.audioLost?tr('Недоступен'):tr('Выключен');
   const send=outgoingScreens(state.peers,state.session,state.stats,state.shareStarted);
@@ -1634,16 +1639,16 @@ async function startCapture(source) {
   renderChoice();
   const controller=new AbortController();
   state.captureAbort=controller;
-  let stream, sound, committed=false;
+  let stream, sound, committed=false, captureIssue=null;
   try {
     const token=camera?null:(await api.selectSource({id:source.id,withAudio:audioRequested,audioMode,play})).token;
     const fastGame=play&&$('gameSpeed').checked&&state.environment?.platform==='win32';
     const q = camera?quality('720p30','motion'):fastGame?quality(settings.quality.replace(/p30$/,'p60'),'motion'):quality();
-    if(fastGame)stream=await captureGame(api,token,q,controller.signal,waiting=>{
+    if(fastGame)stream=await captureGame(api,token,{...q,captureMethod:settings.captureMethod},controller.signal,waiting=>{
       if(state.captureAbort!==controller||state.roomEpoch!==epoch)return;
       state.captureWaiting=waiting;
       renderChoice();
-    });
+    },issue=>{if(state.captureAbort===controller&&state.roomEpoch===epoch)captureIssue=issue;});
     if(controller.signal.aborted||epoch!==state.roomEpoch||captureEpoch!==state.captureEpoch){stopVisual(stream);return;}
     if(!stream)stream = camera?cameraPreview.take():await navigator.mediaDevices.getDisplayMedia({
       video: captureConstraints(q),
@@ -1732,6 +1737,8 @@ async function startCapture(source) {
     if (!state.withSound && audioRequested) {
       toast(audioMode==='application'||audioMode==='game'?tr('Не удалось записать звук приложения. Показ продолжается без звука. Выберите источник заново.'):tr('Windows не открыла защищённый звук. Показ идёт без звука компьютера. Микрофон работает отдельно.'), true);
     } else toast(camera?tr('Камера включена. Микрофон управляется отдельно.'):state.withSound ? tr('Трансляция со звуком началась.') : tr('Трансляция началась. Системный звук выключен.'));
+    if(captureIssue&&captureIssue.method==='dxgi')
+      toast(tr(captureErrorText(captureIssue.code))+' '+tr('Показ продолжается обычным способом.'),true);
   } catch (error) {
     if (stream) {
       stopVisual(stream);
@@ -2071,6 +2078,7 @@ function fillQualitySettings() {
   showAutoBitrate($('qualitySelect').value);
   $('bitrateSelect').value = String(settings.bitrate);
   $('localScreenPreview').value=settings.localScreenPreview;
+  $('captureMethod').value=normalizeCaptureMethod(settings.captureMethod);
 }
 async function openSettings(pane='voice') {
   if(pane==='stream'&&inRoom()){openStudio();return;}
@@ -2258,6 +2266,7 @@ function bindUI() {
   action('stopShareBtn',()=>stopCapture(true));
   action('settingsBtn',()=>openSettings(diagnosticRecorder?.recording()?'diagnostics':'voice'));
   action('playXboxSettings',()=>openSettings('controllers'));
+  action('playXboxGateSettings',()=>openSettings('controllers'));
   const retryRoutes=()=>{
     if(!state.session?.internet && !state.session?.usePeerIce)return;
     if(state.session.internet && internet.account.status==='online')internet.account.probe();
@@ -2429,6 +2438,9 @@ function bindUI() {
     settings.localScreenPreview=localPreviewMode($('localScreenPreview').value);saveSettings();
     if(state.session)renderStage();
   });
+  $('captureMethod').addEventListener('change',()=>{
+    settings.captureMethod=normalizeCaptureMethod($('captureMethod').value);saveSettings();
+  });
   action('resumeLocalPreview',()=>{
     settings.localScreenPreview='always';saveSettings();fillQualitySettings();
     if(state.session)renderStage();
@@ -2597,6 +2609,7 @@ async function init() {
       workspace.navigate('room');together.cover.open();return;
     }
     if(event.type==='play-dot'){gameView.point(event);return;}
+    if(event.type==='play-rumble'){together.rumble(event);return;}
     if(event.type==='play-status'){gameView.status(event.snapshot);together.changed(event.snapshot);return;}
     if(event.type==='release-updated'){projectUpdates?.draw(event.state);return;}
     if(event.type==='tray-update'){openUpdates();return;}

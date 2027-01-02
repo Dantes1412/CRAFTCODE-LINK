@@ -25,7 +25,7 @@ export function xboxChoice({$,t,command,refresh,keys,platform}){
   function applyPlatformText(){
     $('playXboxRow').querySelector('span').textContent=isLinux()?
       t('Разрешаю виртуальный геймпад. Его ввод виден и другим приложениям. Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану.','Allow a virtual controller. Other apps can also receive its input. For local games without anti-cheat only: using it in online games with anti-cheat may lead to a block or ban.'):
-      t('Разрешаю системный геймпад. Его ввод виден и другим приложениям.','Allow a system controller. Other apps can also receive its input.');
+      t('Разрешаю виртуальный Xbox 360. Он виден системе и другим приложениям. Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану.','I allow a virtual Xbox 360 controller. It is visible to the system and other applications. For local games without anti-cheat only: using it in online games with anti-cheat may lead to a block or ban.');
   }
   applyPlatformText();
   retry.textContent=t('Проверить ещё раз','Check again');

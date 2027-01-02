@@ -8,6 +8,7 @@ const stages={
   install:t('Настраиваем XInput…','Setting up XInput…'),
   repair:t('Восстанавливаем компоненты…','Repairing components…'),
   remove:t('Удаляем VIIPER…','Removing VIIPER…'),
+  removeDriver:t('Удаляем компоненты и usbip-win2…','Removing components and usbip-win2…'),
   automatic:t('Настраиваем автоматический режим…','Setting up automatic mode…'),
   compatible:t('Возвращаем совместимый режим…','Restoring compatible mode…'),
   apps:t('Открываем параметры Windows…','Opening Windows Settings…'),
@@ -36,6 +37,8 @@ const messages={
   setup:t('Установка не завершена. Проверьте компоненты ещё раз.','Setup incomplete. Check the components again.'),
   error:t('Не удалось выполнить действие. Повторите проверку.','Could not complete the action. Check again.'),
   removed:t('VIIPER удалён из LINK.','VIIPER removed from LINK.'),
+  'removed-all':t('Компоненты LINK и usbip-win2 удалены. Если ViGEmBus не нужен другим программам, удалите его в «Приложения Windows».','LINK components and usbip-win2 removed. If no other app needs ViGEmBus, uninstall it in Windows apps.'),
+  forced:t('Сначала включите драйвер XInput обратно: принудительное отключение ещё действует.','Turn the XInput driver back on first: force-disable is still active.'),
   apps:t('После изменения драйвера снова проверьте XInput.','Check XInput again after changing the driver.'),
   restart:t('Перезагрузите Windows и снова проверьте XInput.','Restart Windows, then check XInput again.'),
   protected:t('Закройте защищённую игру и повторите проверку.','Close the protected game and check again.'),
@@ -84,11 +87,104 @@ export function bindPlayAdapter($,api,inCall,platform){
     if(virtualPadCard)virtualPadCard.hidden=!linux;
     return linux;
   }
-  const buttons={check:$('adapterCheck'),install:$('adapterInstall'),repair:$('adapterRepair'),remove:$('adapterRemove'),apps:$('adapterApps'),
+  const buttons={check:$('adapterCheck'),install:$('adapterInstall'),repair:$('adapterRepair'),remove:$('adapterRemove'),removeDriver:$('adapterRemoveAll'),apps:$('adapterApps'),
     compatible:$('adapterCompatible'),automatic:$('adapterAutomatic')};
   const driverStatus=$('xinputDriverStatus'),driverToggle=$('xinputDriverToggle');
   const download=$('adapterDownload'),cancel=$('adapterCancel');
   let driverState='',driverPending=false,driverError=false;
+  const xinputCard=$('xinputSettingCard'),xinputBox=$('xinputEnabled'),xinputStatus=$('xinputEnabledStatus');
+  const xinputAvailable=typeof api.playXinput==='function';
+  let xinputEnabled=false,xinputPending=false,xinputNotice='';
+  const infoCard=$('adapterInfoCard'),infoRows=$('adapterInfoRows'),infoButton=$('adapterInfoCheck');
+  const infoAvailable=typeof api.playAdapterInfo==='function';
+  let info=null,infoPending=false;
+  if(xinputCard)xinputCard.hidden=!xinputAvailable;
+  if(infoCard)infoCard.hidden=!infoAvailable;
+  if(infoButton)infoButton.textContent=t('Проверить ещё раз','Check again');
+  function drawXinput(){
+    if(!xinputCard||!xinputAvailable)return;
+    xinputCard.hidden=false;
+    xinputBox.checked=xinputEnabled;
+    xinputBox.disabled=xinputPending||!!pending;
+    xinputStatus.textContent=xinputNotice||(xinputEnabled?
+      t('XInput включён. Виртуальный Xbox 360 доступен системе, пока идёт ход.','XInput is on. The virtual Xbox 360 is visible to the system during a turn.'):
+      t('XInput выключен. Виртуальные геймпады не предлагаются.','XInput is off. Virtual controllers are not offered.'));
+    xinputStatus.dataset.state=xinputNotice?'error':xinputEnabled?'on':'off';
+  }
+  async function refreshXinput(){
+    if(!xinputAvailable)return;
+    try{
+      const reply=await api.playXinput({op:'get'});
+      if(reply?.state==='ok'&&typeof reply.enabled==='boolean')xinputEnabled=reply.enabled;
+    }catch{}
+    drawXinput();
+  }
+  if(xinputBox)xinputBox.onchange=async()=>{
+    if(xinputPending||!xinputAvailable)return;
+    const next=xinputBox.checked;
+    xinputPending=true;xinputNotice='';drawXinput();
+    try{
+      const reply=await api.playXinput({op:'set',enabled:next});
+      if(reply?.state==='ok'&&typeof reply.enabled==='boolean'){xinputEnabled=reply.enabled;xinputNotice='';}
+      else if(reply?.state==='active'){
+        xinputEnabled=reply.enabled===true;xinputBox.checked=xinputEnabled;
+        xinputNotice=t('Сначала отзовите управление: активные геймпады XInput ещё работают.','Revoke control first: active XInput controllers are still running.');
+      }else xinputNotice=t('Не удалось изменить настройку XInput. Повторите попытку.','Could not change the XInput setting. Try again.');
+    }catch{xinputNotice=t('Не удалось изменить настройку XInput. Повторите попытку.','Could not change the XInput setting. Try again.');}
+    finally{xinputPending=false;drawXinput();draw();}
+  };
+  function drawInfo(){
+    if(!infoCard||!infoAvailable)return;
+    infoCard.hidden=false;
+    infoRows.replaceChildren();
+    if(!info){
+      const line=document.createElement('p');
+      line.textContent=infoPending?t('Проверяем компоненты и версии…','Checking components and versions…'):t('Нет данных о компонентах.','No component data.');
+      infoRows.append(line);return;
+    }
+    const text=value=>typeof value==='string'&&value.length<=1024?value:'';
+    const backend=info.backend==='viiper'?'VIIPER + usbip-win2':info.backend==='vigembus'?
+      t('ViGEmBus (совместимый)','ViGEmBus (compatible)'):t('Не обнаружен','Not detected');
+    const drivers={
+      enabled:t('Включён','Enabled'),disabled:t('Отключён','Disabled'),forced:t('Отключён принудительно','Force-disabled'),
+      absent:t('Не найден','Not found'),blocked:t('Состояние не подтверждено','State not confirmed'),unsupported:t('Недоступно','Unavailable')
+    };
+    const powerLabels={enabled:t('включён','enabled'),sleeping:t('сон','asleep'),busy:t('занят','busy'),blocked:t('не подтверждён','not confirmed'),unsupported:t('недоступно','unavailable')};
+    const add=(label,value)=>{
+      const row=document.createElement('p'),strong=document.createElement('strong');
+      strong.textContent=label+': ';row.append(strong,document.createTextNode(String(value)));infoRows.append(row);
+    };
+    const state=value=>Object.hasOwn(components,value)?components[value]:components.unknown;
+    const versions=info.versions&&typeof info.versions==='object'?info.versions:{};
+    const paths=info.paths&&typeof info.paths==='object'?info.paths:{};
+    add(t('Backend','Backend'),backend);
+    add('VIIPER',state(info.viiper)+(text(versions.viiper)?' · '+versions.viiper:''));
+    add('usbip-win2',state(info.usbip)+(text(versions.usbip)?' · '+versions.usbip:''));
+    add(t('Драйвер XInput','XInput driver'),Object.hasOwn(drivers,info.driver)?drivers[info.driver]:drivers.unsupported);
+    if(info.power&&typeof info.power==='object'){
+      const mode=info.power.mode==='automatic'?t('Автоматический','Automatic'):t('Совместимый','Compatible');
+      const power=Object.hasOwn(powerLabels,info.power.power)?powerLabels[info.power.power]:powerLabels.unsupported;
+      add(t('Режим драйвера','Driver mode'),mode+' · '+power);
+    }
+    if(info.xbox&&typeof info.xbox==='object'){
+      const slots=info.xbox.state==='ready'&&Number.isInteger(info.xbox.free)?[1,2,4,8].filter(bit=>bit&info.xbox.free).length:0;
+      add('XInput',info.xbox.state==='ready'?t('Готов, свободно мест: ','Ready, free slots: ')+slots:
+        ({'xbox-disabled':t('Отключён','Disabled'),protected:t('Защищённая игра','Protected game'),blocked:t('Не подтверждён','Blocked'),privilege:t('Нужны обычные права','Standard privileges required')}[info.xbox.state]||t('Недоступен','Unavailable')));
+    }
+    add(t('Версия LINK','LINK version'),text(versions.link)||'—');
+    add('link-play.exe',text(paths.linkPlay)||'—');
+    add('viiper.exe',text(paths.viiper)||t('Не установлен','Not installed'));
+  }
+  async function refreshInfo(){
+    if(!infoAvailable)return;
+    infoPending=true;if(infoButton)infoButton.disabled=true;drawInfo();
+    try{
+      const reply=await api.playAdapterInfo();
+      info=reply&&typeof reply==='object'&&!Array.isArray(reply)?reply:null;
+    }catch{info=null;}
+    finally{infoPending=false;if(infoButton)infoButton.disabled=false;drawInfo();}
+  }
+  if(infoButton)infoButton.onclick=()=>{void refreshInfo();};
   function drawDriver(){
     const available=typeof api.playDriver==='function'&&driverState!=='unsupported';
     const off=driverState==='disabled'||driverState==='forced';
@@ -191,7 +287,7 @@ export function bindPlayAdapter($,api,inCall,platform){
     const driverBlocked=usbip==='untrusted';
     const automatic=mode==='automatic',manualBlock=power==='blocked';
     const present=viiper==='ready'||viiper==='untrusted';
-    const canChange=available&&['missing','untrusted','ready','removed','cancelled','download','setup'].includes(state);
+    const canChange=available&&['missing','untrusted','ready','removed','removed-all','cancelled','download','setup'].includes(state);
     const canSetup=canChange&&!manualBlock&&(usbip==='ready'||usbip==='missing')&&(usbip!=='ready'||viiper!=='ready');
     const showMode=available&&(automatic||result.mode==='compatible'||power!==undefined);
     const canAutomate=mode==='compatible'&&power==='enabled'&&viiper==='ready'&&usbip==='ready'&&['ready','cancelled'].includes(state);
@@ -216,6 +312,7 @@ export function bindPlayAdapter($,api,inCall,platform){
     buttons.install.hidden=!canSetup||viiper!=='missing';
     buttons.repair.hidden=!canSetup||!present;
     buttons.remove.hidden=!canChange||!present||mode!=='compatible';
+    if(buttons.removeDriver)buttons.removeDriver.hidden=!canChange||mode!=='compatible'||!(present||usbip==='ready');
     $('adapterDriver').hidden=!canChange||mode!=='compatible'||!(usbip==='ready'||driverBlocked);
     $('adapterInCall').hidden=!lastCall||!available;
     $('adapterInLan').hidden=!lan||!available;
@@ -223,13 +320,17 @@ export function bindPlayAdapter($,api,inCall,platform){
     $('adapterLegacy').hidden=state!=='missing'||lastCall||!!pending;
     $('adapterWarning').hidden=lastCall||usbip!=='missing'||buttons.install.hidden&&buttons.repair.hidden;
     for(const [action,button] of Object.entries(buttons)){
+      if(!button)continue;
       const locked=action!=='check'&&(lastCall||lan);
-      const modeLocked=action==='automatic'?!canAutomate:action==='compatible'&&(!automatic||!canChange);
+      const modeLocked=action==='automatic'?!canAutomate:
+        action==='compatible'?(!automatic||!canChange):
+        action==='removeDriver'&&(driverState==='forced'||driverState==='disabled');
       button.disabled=!available||locked||modeLocked;
       // Preserve keyboard focus while the native consent dialog is open.
       button.setAttribute('aria-disabled',String(button.disabled||!!pending));
     }
     drawDriver();
+    drawXinput();
     if(panel.contains(focused)&&!panel.hidden&&document.hasFocus()&&(focused.closest('[hidden]')||focused.matches(':disabled'))){
       const target=isLinux()?virtualPadCheck:buttons.check;
       if(target&&!target.closest('[hidden]'))target.focus({preventScroll:true});
@@ -242,17 +343,19 @@ export function bindPlayAdapter($,api,inCall,platform){
     if(action!=='check')stopTest();
     pending=action;draw();
     try{
-      const reply=await api.playAdapter(action);
+      const verb=action==='removeDriver'?'remove-driver':action;
+      const reply=await api.playAdapter(verb);
       // Never display native exception text, paths or arbitrary IPC strings.
       if(reply?.state==='cancelled'&&!reply.viiper)result={...result,state:'cancelled'};
       else if((action==='automatic'||action==='compatible')&&!reply?.mode&&reply?.state==='untrusted')result={state:'untrusted'};
       else result=typeof reply?.state==='string'&&Object.hasOwn(messages,reply.state)?reply:{state:'error'};
     }catch{result={state:'error'};}
-    finally{pending=stage='';download.hidden=true;draw();}
+    finally{pending=stage='';download.hidden=true;draw();if(action==='check')void refreshInfo();}
   }
-  for(const [action,button] of Object.entries(buttons))button.onclick=event=>{
+  for(const [action,button] of Object.entries(buttons))if(button)button.onclick=event=>{
     if(event.isTrusted||action!=='automatic'&&action!=='compatible')void run(action);
   };
+  drawXinput();drawInfo();
   // The LAN can close independently while this pane is open. The main
   // process still verifies both session owners before asking for consent.
   new MutationObserver(()=>{if(!panel.hidden&&!isLinux())draw();}).observe(gameSession,{attributes:true,attributeFilter:['hidden']});
@@ -265,6 +368,7 @@ export function bindPlayAdapter($,api,inCall,platform){
         'VIIPER and usbip-win2 are included. Choose Enable XInput and approve the driver installation in Windows. USB devices may briefly disconnect. A restart may be needed.');
     },
     refresh(){
+      void refreshXinput();
       if(applyPlatform()){void refreshVirtualPad();return;}
       void run('check');void refreshDriver();
     },

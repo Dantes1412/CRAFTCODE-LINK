@@ -68,7 +68,7 @@ function releaseAfterCrash(launch,target,request){
   }).catch(()=>false);
 }
 
-function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,...other},spawnImpl=spawn){
+function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=false,xbox=false,text=false,addressBar=false,textStatus,rumble,...other},spawnImpl=spawn){
   return new Promise((resolve,reject)=>{
     // Linux uinput cannot verify that the active desktop window belongs to the
     // captured game. Refuse typing/address-bar grants (which could type into a
@@ -77,7 +77,7 @@ function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=fa
     if(text||addressBar)return reject(Error('unsupported'));
     if(!signal||signal.aborted||!validTarget(target)||!grantable(mode,slot)||(mode==='xbox')!==xbox||xbox&&typeof trackClose!=='function'||Object.keys(other).length||
        typeof windowFrame!=='boolean'||windowFrame&&mode!=='pointer'&&mode!=='both'||typeof text!=='boolean'||
-       typeof addressBar!=='boolean'||addressBar&&!text||
+       typeof addressBar!=='boolean'||addressBar&&!text||rumble!==undefined&&typeof rumble!=='function'||
        text&&(mode!=='both'||typeof textStatus!=='function'||typeof trackClose!=='function'))return reject(Error('invalid'));
     // Immutable copy for the release pass and protocol lines, like device.cjs.
     target={window:target.window,process:target.process,thread:target.thread,started:target.started};

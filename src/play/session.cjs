@@ -16,16 +16,26 @@ const TYPE_RECEIVE_BURST=TYPE_BURST+Math.floor(TYPE_RATE*LIVE/1000);
 function sameRoute(a,b){
   return !!a&&!!b&&a.continuity===b.continuity&&a.pairId===b.pairId&&a.room===b.room&&a.link===b.link&&a.wire===b.wire&&a.role===b.role&&a.device===b.link.card?.device&&a.person===b.link.card?.id;
 }
+function alivePid(pid){
+  if(!Number.isInteger(pid)||pid<=1)return true;
+  try{process.kill(pid,0);return true;}catch(error){return error?.code==='EPERM';}
+}
+function helperPids(device){
+  const list=[];
+  if(Array.isArray(device?.pids))for(const pid of device.pids)if(Number.isInteger(pid)&&pid>1)list.push(pid);
+  if(Number.isInteger(device?.pid)&&device.pid>1)list.push(device.pid);
+  return [...new Set(list)];
+}
 
 // A fresh endpoint object belongs to one pair of authenticated RTC channels.
 // Grants never migrate to another connection, even with the same profile.
 class PlaySession {
-  constructor({route,send,changed,open,openPower,retire,delivery,pointer,mayRestore,now=()=>performance.now(),uuid=randomUUID,focused=()=>true}){
-    Object.assign(this,{route,send,changed,open,openPower,now,uuid,focused,delivery,pointer});
+  constructor({route,send,changed,open,openPower,retire,delivery,pointer,mayRestore,rumble=null,now=()=>performance.now(),uuid=randomUUID,focused=()=>true,alive=alivePid,watchMs=2000}){
+    Object.assign(this,{route,send,changed,open,openPower,now,uuid,focused,delivery,pointer,rumble,alive,watchMs});
     this.game=new GameOwnership(this,retire);
     this.turns=new SharedTurns(this);
     this.recovery=new PlayRecovery(this,mayRestore);
-    this.closing=new Set();this.uncertain=false;this.powerLease=null;
+    this.closing=new Set();this.uncertain=false;this.powerLease=null;this.lastHelperWatch=null;
     this.peers=new Map();this.target=null;this.sharing=false;this.foreground=true;
   }
   // Several XInput grants share one power lease. The service is only told
@@ -47,7 +57,11 @@ class PlaySession {
       }
     };
   }
-  trackClose(done,signal){
+  // proof.verified becomes true only after the helper confirmed the device is
+  // live. A helper that failed before that receipt never received input, so a
+  // failed startup must not poison every later invitation as "uncertain".
+  // A device that was live and did not confirm its release stays uncertain.
+  trackClose(done,signal,proof=null){
     const checked=Promise.resolve(done).then(value=>value===true,()=>false);
     // Do not wait on a different player's live device, only on devices
     // whose input has already been revoked and whose helpers are exiting.
@@ -57,7 +71,10 @@ class PlaySession {
     checked.then(ok=>{
       signal.removeEventListener('abort',closing);
       this.closing.delete(checked);
-      if(!ok){this.uncertain=true;this.stopAll('device');this.notify('device');}
+      if(ok)return;
+      if(proof)proof.failed=true;
+      if(proof&&!proof.verified){this.notify('device');return;}
+      this.uncertain=true;this.stopAll('device');this.notify('device');
     });
   }
   // Only wait on revoked helpers. Their own watchdogs bound this wait.
@@ -143,10 +160,61 @@ class PlaySession {
     if(g.text){g.text=false;g.addressBar=false;g.textBlocked=false;g.textDisabled=true;}
   }
 
+  // Rumble is forwarded only during an active host grant, coalesced to ~30 Hz
+  // and sent on change. A stop value bypasses throttling.
+  hostZeroRumble(ep,g){
+    if(!g.rumbleOn)return;
+    g.rumbleOn=false;
+    if(ep.grant===g)this.sendTo(ep,'rumble',{lo:0,hi:0});
+  }
+  sendRumble(ep,g,lo,hi){
+    if(g.rumbleSent&&g.rumbleSent[0]===lo&&g.rumbleSent[1]===hi)return;
+    g.rumbleSent=[lo,hi];
+    g.rumbleAt=this.now();
+    g.rumbleOn=lo!==0||hi!==0;
+    if(!this.sendTo(ep,'rumble',{lo,hi}))this.finish(ep,'disconnected');
+  }
+  hostRumble(ep,g,lo,hi){
+    if(this.game.role(ep)!=='host'||ep.grant!==g||g.phase!=='active'||
+       !Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||hi<0||lo>65535||hi>65535)return;
+    if(g.rumbleSent&&g.rumbleSent[0]===lo&&g.rumbleSent[1]===hi){g.rumblePending=null;return;}
+    if(g.rumblePending&&g.rumblePending[0]===lo&&g.rumblePending[1]===hi)return;
+    const now=this.now(),last=g.rumbleAt;
+    if((lo===0&&hi===0)||last===undefined||now-last>=34){
+      if(g.rumbleTimer){clearTimeout(g.rumbleTimer);g.rumbleTimer=null;}
+      g.rumblePending=null;
+      this.sendRumble(ep,g,lo,hi);
+      return;
+    }
+    g.rumblePending=[lo,hi];
+    if(!g.rumbleTimer){
+      const timer=setTimeout(()=>{
+        if(g.rumbleTimer!==timer)return;
+        g.rumbleTimer=null;
+        const next=g.rumblePending;g.rumblePending=null;
+        if(!next||ep.grant!==g||g.phase!=='active')return;
+        this.sendRumble(ep,g,next[0],next[1]);
+      },Math.max(1,34-(now-last)));
+      timer.unref?.();
+      g.rumbleTimer=timer;
+    }
+  }
+  clearLocalRumble(g){
+    if(!g.localRumble)return;
+    g.localRumble=false;
+    try{this.rumble?.(g.id,0,0);}catch{}
+  }
+  clearRumble(g){
+    if(g.rumbleTimer){clearTimeout(g.rumbleTimer);g.rumbleTimer=null;}
+    g.rumblePending=null;g.rumbleOn=false;g.rumbleSent=null;g.rumbleAt=undefined;
+    this.clearLocalRumble(g);
+  }
+
   // A paused turn reserves only the seat, on the same authenticated
   // link and the same game window. No helper or held button survives.
   detach(g){
     this.disableText(g);
+    this.clearRumble(g);
     const device=g.device,controller=g.controller;
     g.controller=g.device=null;g.buttons=0;g.response=null;g.replied=null;g.sent?.clear();g.backups?.clear();this.cancelRepairs(g);
     controller?.abort();device?.close();
@@ -162,6 +230,7 @@ class PlaySession {
     if(this.game.role(ep)==='host')return this.hold(ep,true);
     this.disableText(g);this.cancelRepairs(g);
     g.phase='paused';g.cause='await';g.until=this.now()+(ep.rejoin?REJOIN:START);
+    this.clearLocalRumble(g);
     if(!this.sendTo(ep,'stall',{round:g.round||0}))this.finish(ep,'disconnected',false);
     else this.notify();
   }
@@ -177,6 +246,7 @@ class PlaySession {
     if(g.phase==='paused'&&g.cause==='network'&&confirmedRound!==g.round)return;
     const cause=network?'network':!this.sharing?'screen':!this.foreground?'host':'guest';
     if(g.phase==='paused'&&g.cause===cause)return;
+    this.hostZeroRumble(ep,g);
     this.detach(g);
     g.phase='paused';g.until=network?this.now()+(ep.rejoin?REJOIN:START):Infinity;g.cause=cause;g.round=(g.round||0)+1;
     if(!this.sendTo(ep,'pause',{round:g.round,cause}))this.finish(ep,'disconnected',false);
@@ -198,6 +268,7 @@ class PlaySession {
     if(!g.retain){this.finish(ep,'focus');return false;}
     if(g.phase==='paused')return true;
     this.disableText(g);this.cancelRepairs(g);
+    this.clearLocalRumble(g);
     g.phase='paused';g.cause='away';g.until=Infinity;
     if(!this.sendTo(ep,'away')){this.finish(ep,'disconnected',false);return false;}
     this.notify();return true;
@@ -219,6 +290,7 @@ class PlaySession {
     if(!g)return;
     if(!remote&&reason==='disconnected'&&this.peers.get(ep.peer)===ep&&this.recovery.eligible(ep)&&this.recovery.valid(ep.route))
       return this.drop(ep.peer,ep.channel);
+    this.hostZeroRumble(ep,g);
     ep.grant=null;
     if(g.sharedTurn&&reason!=='stopped')this.turns.clear(ep,!!reason);
     try{this.detach(g);}finally{
@@ -330,9 +402,11 @@ class PlaySession {
     }
     return true;
   }
-  offer(peer,channel,mode,slot,request,text=false,xbox=false,addressBar=false){
+  offer(peer,channel,mode,slot,request,text=false,xbox=false,addressBar=false,probed=false){
     const ep=this.peers.get(peer);
-    if(!ep||ep.channel!==channel||!this.current(ep)||this.game.role(ep)!=='host'||!this.target||!this.sharing||this.uncertain||
+    const freshXbox=probed===true&&mode==='xbox'&&xbox===true&&!this.closing.size&&![...this.peers.values()].some(e=>e.grant);
+    if(this.uncertain&&!freshXbox)return false;
+    if(!ep||ep.channel!==channel||!this.current(ep)||this.game.role(ep)!=='host'||!this.target||!this.sharing||
        (mode==='xbox')!==xbox||xbox&&(!ep.xbox||!ep.ticket)||this.needsTicket(ep)||!grantable(mode,slot)||ep.grant||request!==ep.request?.id||
        typeof addressBar!=='boolean'||addressBar&&!text||
        typeof text!=='boolean'||text&&(mode!=='both'||!ep.commands||!ep.ticket))return false;
@@ -347,6 +421,9 @@ class PlaySession {
       xboxGrants++;
     }
     if(mode==='xbox'&&xboxGrants>=4)return false;
+    // A fresh successful xbox-ready probe is the only reset for a poisoned
+    // release state. No grant or pending stop existed above when it was used.
+    if(this.uncertain){if(!freshXbox)return false;this.uncertain=false;}
     // Both clients must support revocable, untimed invitations. Older peers
     // keep the original deadline. Neither path activates a device on offer.
     const ticket=ep.ticket;
@@ -370,6 +447,7 @@ class PlaySession {
     this.notify();
     const target=this.target;
     let device;
+    const proof={verified:false,failed:false};
     try{
       // Another seat can be revoked while a previous helper is exiting.
       // Recheck the live set after every wait and after native startup.
@@ -389,8 +467,11 @@ class PlaySession {
            !this.current(ep)||this.now()>=g.until||target!==this.target||
            !this.sharing||!this.foreground)return this.finish(ep,'xbox-unavailable');
       }
-      device=await this.open({trackClose:p=>this.trackClose(p,controller.signal),target,mode:g.mode,slot:g.slot,signal:controller.signal,
-        ...(g.mode==='xbox'&&{xbox:true}),
+      device=await this.open({trackClose:p=>this.trackClose(p,controller.signal,proof),target,mode:g.mode,slot:g.slot,signal:controller.signal,
+        ...(g.mode==='xbox'&&{xbox:true,rumble:(lo,hi)=>{
+          if(ep.grant!==g||g.controller!==controller||g.phase!=='active')return;
+          this.hostRumble(ep,g,lo,hi);
+        }}),
         ...(g.text&&g.addressBar&&{addressBar:true}),
         ...(g.text&&{text:true,textStatus:blocked=>{
           if(g.controller!==controller||ep.grant!==g||!g.text||g.phase!=='active'||!this.current(ep)||
@@ -406,6 +487,14 @@ class PlaySession {
             if(g.phase!=='paused')this.hold(ep);
           }else this.finish(ep,reason||'device');
         }});
+      // From here the helper confirmed a live input device. A later failed
+      // release must keep the session blocked until it is proven clean.
+      if(device)proof.verified=true;
+      if(proof.failed&&proof.verified){
+        this.uncertain=true;device?.close();
+        if(ep.grant===g)this.finish(ep,'device');
+        this.notify('device');return;
+      }
       while(g.controller===controller&&this.closing.size)await Promise.all([...this.closing]);
       if(g.controller!==controller){device?.close();return;}
       if(!device||!target||this.target!==target||!this.current(ep)||this.now()>=g.until||ep.grant!==g){
@@ -629,11 +718,18 @@ class PlaySession {
       if(!snapshot&&g.realtime&&ep.grant===g&&g.phase==='active')this.pulse(ep,g);
       return;
     }
+    if(m.op==='rumble'){
+      if(!['starting','active'].includes(g.phase)||!this.focused()||!this.current(ep))return;
+      g.localRumble=m.lo!==0||m.hi!==0;
+      try{this.rumble?.(g.id,m.lo,m.hi);}catch{}
+      return;
+    }
     if(m.op==='textStatus'&&g.text&&g.phase==='active'&&m.round===(g.round||0)&&!!g.textBlocked!==m.blocked){
       g.textBlocked=m.blocked;this.notify();return;
     }
     if(m.op==='pause'&&g.retain&&g.phase!=='offered'&&m.round>(g.round||0)){
       this.disableText(g);this.cancelRepairs(g);
+      this.clearLocalRumble(g);
       if(m.cause==='network'&&!g.recover)return this.finish(ep,'timeout');
       const pendingAway=m.cause==='network'&&g.phase==='paused'&&g.cause==='away';
       g.phase='paused';g.until=m.cause==='network'?now+(ep.rejoin?REJOIN:START):Infinity;g.cause=m.cause;g.round=m.round;
@@ -737,6 +833,29 @@ class PlaySession {
     if(!this.sendTo(ep,edge?'edge':'state',fields,!edge))this.finish(ep,'disconnected');
     else if(answer&&ep.grant===g)this.sendTo(ep,'backupState',{...fields,tick:g.backupTick});
   }
+  // Watch live helper processes of active grants. A helper that died without
+  // completing its own close event must not leave a virtual device behind.
+  // Normal finishes detach the device first, so they are never touched here.
+  helperWatch(now=this.now()){
+    if(!(this.watchMs>0))return false;
+    if(this.lastHelperWatch!==null&&now-this.lastHelperWatch<this.watchMs)return false;
+    this.lastHelperWatch=now;
+    const dead=[];
+    for(const ep of this.peers.values()){
+      const g=ep.grant;
+      if(!g?.device)continue;
+      const pids=helperPids(g.device);
+      if(!pids.length)continue;
+      for(const pid of pids){
+        let ok=true;
+        try{ok=this.alive(pid)!==false;}catch{ok=false;}
+        if(!ok){dead.push(ep);break;}
+      }
+    }
+    for(const ep of dead)this.finish(ep,'device');
+    if(dead.length)this.notify('device');
+    return dead.length>0;
+  }
   poll(){
     this.game.continuation.expire();
     if(this.recovery.saved.size){
@@ -744,6 +863,7 @@ class PlaySession {
       if(this.recovery.prune())this.notify(expired?'timeout':'disconnected');
     }
     const now=this.now();
+    this.helperWatch(now);
     for(const ep of this.peers.values()){
       if(!this.current(ep)){this.drop(ep.peer);continue;}
       const g=ep.grant;
@@ -770,4 +890,4 @@ class PlaySession {
     }
   }
 }
-module.exports={PlaySession};
+module.exports={PlaySession,alivePid,helperPids};
