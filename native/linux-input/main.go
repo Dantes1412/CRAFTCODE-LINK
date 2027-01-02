@@ -20,10 +20,13 @@
 //	pointer  keyboard not created; mask 0..3 (left/right mouse buttons), absolute pointer.
 //	actions  mouse not created; mask bits 4..512 are Arrow/Home/End/Space/Enter keys.
 //	both     keyboard + mouse.
-//	pad/xbox virtual gamepad (7-integer Xbox-style frames). virtualXbox:true or mode
-//	         "xbox" answers "ready xbox <slot-1>" for source compatibility with the
-//	         Windows helper (there is no XInput slot on Linux; the single uinput pad
-//	         receives every frame). Other pad setups answer plain "ready".
+//	pad/xbox virtual gamepad (7-integer Xbox-style frames, slots 1..4). Each helper
+//	         process creates its own uinput pad named "CRAFTCODE LINK Gamepad #<slot>"
+//	         so up to four guests are distinguishable in games and diagnostics.
+//	         virtualXbox:true or mode "xbox" answers "ready xbox <slot-1>" for source
+//	         compatibility with the Windows helper (there is no XInput slot on Linux;
+//	         the uinput pad of this process receives every frame). Other pad setups
+//	         answer plain "ready".
 //	release  no-op acknowledgement "neutral" (Windows crash-recovery pass). Linux
 //	         uinput devices disappear with the helper process, so a new process cannot
 //	         inherit stuck keys from a dead one; this still answers the protocol.
@@ -78,7 +81,7 @@ import (
 	"time"
 )
 
-const helperVersion = "1.0.0"
+const helperVersion = "1.1.0"
 
 // Linux uinput ioctl requests (asm-generic, amd64) and input-event-codes.h values.
 const (
@@ -352,9 +355,12 @@ func mouseSpec() *deviceSpec {
 	return s
 }
 
-func gamepadSpec() *deviceSpec {
+// gamepadSpec builds the uinput gamepad for one seat (slot 1..4). The device name
+// carries the slot number so multiple LINK gamepads stay distinguishable in SDL,
+// Steam and system diagnostics; the USB product ID stays shared (0x0003).
+func gamepadSpec(slot int) *deviceSpec {
 	s := &deviceSpec{
-		name:    "CRAFTCODE LINK Gamepad",
+		name:    "CRAFTCODE LINK Gamepad #" + strconv.Itoa(slot),
 		product: 0x0003,
 		evBits:  []uint16{evKey, evAbs},
 		keyBits: []uint16{btnSouth, btnEast, btnNorth, btnWest, btnTL, btnTR, btnSelect, btnStart, btnThumbL, btnThumbR},
@@ -1106,6 +1112,15 @@ func readLine(r *bufio.Reader, max int) ([]byte, error) {
 	return bytes.TrimRight(raw, "\r\n"), nil
 }
 
+// readyLine is the first protocol line after device creation. Pad/xbox setups that
+// request an XInput-style seat answer "ready xbox <slot-1>" (0..3); others "ready".
+func readyLine(cfg setup) string {
+	if (cfg.Mode == "pad" || cfg.Mode == "xbox") && (cfg.VirtualXbox || cfg.Mode == "xbox") {
+		return "ready xbox " + strconv.Itoa(cfg.Slot-1)
+	}
+	return "ready"
+}
+
 func run() int {
 	out := bufio.NewWriter(os.Stdout)
 	writeLine := func(line string) bool {
@@ -1221,7 +1236,7 @@ func run() int {
 		s.kbd = kbd
 	}
 	if cfg.Mode == "pad" || cfg.Mode == "xbox" {
-		pad, reason := openDevice(gamepadSpec(), true)
+		pad, reason := openDevice(gamepadSpec(cfg.Slot), true)
 		if reason != "" {
 			cleanup()
 			writeLine(reason)
@@ -1233,11 +1248,7 @@ func run() int {
 	// Give udev/compositors time to notice the freshly created devices.
 	time.Sleep(200 * time.Millisecond)
 
-	ready := "ready"
-	if (cfg.Mode == "pad" || cfg.Mode == "xbox") && (cfg.VirtualXbox || cfg.Mode == "xbox") {
-		ready = "ready xbox " + strconv.Itoa(cfg.Slot-1)
-	}
-	if !writeLine(ready) {
+	if !writeLine(readyLine(cfg)) {
 		cleanup()
 		return 1
 	}

@@ -34,7 +34,7 @@ func TestUserDevLayout(t *testing.T) {
 		t.Fatalf("mouse absmax[ABS_X] = %d", got)
 	}
 	// absmin[16] (ABS_HAT0X) starts after absmax at 92+256+16*4.
-	pad := gamepadSpec().userDev()
+	pad := gamepadSpec(1).userDev()
 	padRaw := encodeUserDev(&pad)
 	off := 92 + 256 + absHat0X*4
 	if got := int32(binary.LittleEndian.Uint32(padRaw[off : off+4])); got != -1 {
@@ -105,8 +105,15 @@ func TestParseSetup(t *testing.T) {
 		`{"mode":"both","slot":2,"text":true,"confirm":true}`,
 		`{"mode":"both","slot":2,"text":true,"confirm":true,"windowFrame":true,"addressBar":true}`,
 		`{"mode":"pad","slot":1,"virtualXbox":true,"confirm":true}`,
+		`{"mode":"pad","slot":1,"virtualXbox":true}`,
+		`{"mode":"pad","slot":2,"virtualXbox":true}`,
+		`{"mode":"pad","slot":3,"virtualXbox":true}`,
+		`{"mode":"pad","slot":4,"virtualXbox":true}`,
 		`{"mode":"pad","slot":4}`,
+		`{"mode":"xbox","slot":1}`,
+		`{"mode":"xbox","slot":2}`,
 		`{"mode":"xbox","slot":3}`,
+		`{"mode":"xbox","slot":4}`,
 		`{"mode":"release","slot":1,"held":1023}`,
 		`{"mode":"seats","slot":1}`,
 		`{"mode":"overlay","slot":1}`,
@@ -131,6 +138,10 @@ func TestParseSetup(t *testing.T) {
 		`{"mode":"both","slot":1,"addressBar":true}`,
 		`{"mode":"both","slot":1,"confirm":null}`,
 		`{"mode":"pad","slot":5,"virtualXbox":true}`,
+		`{"mode":"pad","slot":0}`,
+		`{"mode":"pad","slot":5}`,
+		`{"mode":"xbox","slot":0}`,
+		`{"mode":"xbox","slot":5}`,
 		`{"mode":"pad","slot":1,"virtualXbox":true,"text":true,"confirm":true}`,
 		`{"mode":"release","slot":1,"held":0}`,
 		`{"mode":"release","slot":1}`,
@@ -141,6 +152,74 @@ func TestParseSetup(t *testing.T) {
 		if _, valid := parseSetup([]byte(raw)); valid {
 			t.Errorf("parseSetup(%s) = true", raw)
 		}
+	}
+}
+
+func TestGamepadSpecUniqueNames(t *testing.T) {
+	seen := make(map[string]int)
+	for slot := 1; slot <= 4; slot++ {
+		spec := gamepadSpec(slot)
+		want := "CRAFTCODE LINK Gamepad #" + string(rune('0'+slot))
+		if spec.name != want {
+			t.Errorf("gamepadSpec(%d).name = %q, want %q", slot, spec.name, want)
+		}
+		if len(spec.name) >= 80 {
+			t.Errorf("gamepadSpec(%d).name too long for uinput: %d bytes", slot, len(spec.name))
+		}
+		if spec.product != 0x0003 {
+			t.Errorf("gamepadSpec(%d).product = %#x, want 0x0003", slot, spec.product)
+		}
+		if prev, dup := seen[spec.name]; dup {
+			t.Errorf("gamepadSpec(%d).name duplicates slot %d: %q", slot, prev, spec.name)
+		}
+		seen[spec.name] = slot
+		dev := spec.userDev()
+		raw := encodeUserDev(&dev)
+		if got := string(raw[:len(spec.name)]); got != spec.name {
+			t.Errorf("slot %d encoded name = %q, want %q", slot, got, spec.name)
+		}
+	}
+	if len(seen) != 4 {
+		t.Fatalf("unique gamepad names = %d, want 4", len(seen))
+	}
+	// Shared feature set: EV_KEY+EV_ABS, all 8 pad buttons and 8 axes.
+	spec := gamepadSpec(2)
+	if len(spec.evBits) != 2 || len(spec.keyBits) != len(padButtons) || len(spec.absBits) != 8 {
+		t.Errorf("gamepadSpec(2) feature counts: ev=%d key=%d abs=%d", len(spec.evBits), len(spec.keyBits), len(spec.absBits))
+	}
+	if len(padButtons) != 10 {
+		t.Errorf("len(padButtons) = %d, want 10", len(padButtons))
+	}
+}
+
+func TestReadyLine(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{`{"mode":"pad","slot":1,"virtualXbox":true}`, "ready xbox 0"},
+		{`{"mode":"pad","slot":2,"virtualXbox":true}`, "ready xbox 1"},
+		{`{"mode":"pad","slot":3,"virtualXbox":true}`, "ready xbox 2"},
+		{`{"mode":"pad","slot":4,"virtualXbox":true}`, "ready xbox 3"},
+		{`{"mode":"xbox","slot":1}`, "ready xbox 0"},
+		{`{"mode":"xbox","slot":4}`, "ready xbox 3"},
+		{`{"mode":"pad","slot":2}`, "ready"},
+		{`{"mode":"pad","slot":4,"virtualXbox":false}`, "ready"},
+		{`{"mode":"pointer","slot":1}`, "ready"},
+		{`{"mode":"both","slot":2}`, "ready"},
+	}
+	for _, tc := range cases {
+		cfg, ok := parseSetup([]byte(tc.raw))
+		if !ok {
+			t.Errorf("parseSetup(%s) = false", tc.raw)
+			continue
+		}
+		if got := readyLine(cfg); got != tc.want {
+			t.Errorf("readyLine(%s) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+	if _, ok := parseSetup([]byte(`{"mode":"xbox","slot":5}`)); ok {
+		t.Errorf(`parseSetup({"mode":"xbox","slot":5}) = true, want false`)
 	}
 }
 
