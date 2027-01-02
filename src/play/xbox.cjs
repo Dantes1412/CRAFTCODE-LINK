@@ -6,7 +6,7 @@ const {validOwner}=require('../window-sources.cjs');
 // Read-only, local checks. Never enumerate remote controllers or pass any
 // executable, flags, device ID or installation path from the renderer.
 const adapter=path.join(__dirname,'..','..','bin','link-play.exe');
-const failed=new Set(['xbox-untrusted','xbox-unavailable','xbox-missing','privilege','unsupported','view-only']);
+const failed=new Set(['xbox-untrusted','xbox-unavailable','xbox-missing','xbox-disabled','privilege','unsupported','view-only']);
 function checkXbox(target,signal,launch=spawn){
   return new Promise(resolve=>{
     if(signal.aborted||!validOwner(target))return resolve(null);

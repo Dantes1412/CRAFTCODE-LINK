@@ -59,7 +59,7 @@
     "peer-turn.cjs"
   ],
   "src/play": [
-    "adapter-control.cjs", "adapter-power.cjs", "adapter-setup.cjs", "device.cjs", "ipc.cjs", "cursor.cjs", "cursor-preload.cjs", "cursor.html", "overlay-preload.cjs", "overlay.cjs", "overlay.css", "overlay.html",
+    "adapter-control.cjs", "adapter-power.cjs", "adapter-setup.cjs", "device.cjs", "driver.cjs", "ipc.cjs", "cursor.cjs", "cursor-preload.cjs", "cursor.html", "overlay-preload.cjs", "overlay.cjs", "overlay.css", "overlay.html",
     "delegation.cjs", "group-return.cjs", "overlay.js", "ownership.cjs", "pairs.cjs", "protocol.cjs", "recovery.cjs", "session.cjs", "turns.cjs", "xbox.cjs"
   ],
   "src/relay": [

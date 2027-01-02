@@ -10,7 +10,7 @@ const {input,grantable,heldState,keyInput}=require('../play/protocol.cjs');
 
 const UINPUT='/dev/uinput';
 const opts={shell:false,stdio:['pipe','pipe','ignore']};
-const reasons=new Set(['view-only','unsupported','privilege','window','focus','closed','input','timeout','xbox-missing','xbox-untrusted','xbox-unavailable']);
+const reasons=new Set(['view-only','unsupported','privilege','window','focus','closed','input','timeout','xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled']);
 
 // Override is intended for development and tests only.
 function helperPath(){
@@ -139,7 +139,7 @@ function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=fa
       exited=true;
       clearTimeout(force);clearTimeout(deadline);
       const clean=code===0&&!malformed&&!buffer&&
-        (live?status==='neutral':['window','unsupported','privilege','view-only','invalid','closed','focus',...(xbox?['xbox-missing','xbox-untrusted','xbox-unavailable']:[])].includes(terminal));
+        (live?status==='neutral':['window','unsupported','privilege','view-only','invalid','closed','focus',...(xbox?['xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled']:[])].includes(terminal));
       const mask=pending.reduce((value,next)=>value|next,held);
       const needsRelease=live&&(code!==0||status==='unreleased');
       if(!xbox&&needsRelease&&mask)

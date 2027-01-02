@@ -415,6 +415,23 @@ function registerIPC() {
     notify:sendEvent,openExternal:url=>shell.openExternal(url)
   });
   handle('play-adapter',action=>controllerSetup.run(action));
+  // Local, explicitly confirmed switch of the reviewed XInput drivers. One
+  // action stops every active grant first, then asks the pinned elevated
+  // component; success is reported only after the state is re-read.
+  const driverSetup=require('./play/driver.cjs').driverControl({
+    enabled:()=>isolatedPlaytest&&process.platform==='win32'&&process.arch==='x64'&&!quitting&&trustedContents(mainWindow?.webContents),
+    english:()=>uiLanguage.current==='en',
+    confirm:async options=>(await dialog.showMessageBox(mainWindow,options)).response===1,
+    stopInputs:()=>play?.stopInputs?.(),
+    settled:async()=>{
+      if(!play?.releasing?.())return true;
+      let timer;
+      const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),3000);});
+      try{return await Promise.race([play.whenReleased(),timeout]);}catch{return false;}finally{clearTimeout(timer);}
+    },
+    notify:state=>sendEvent({type:'play-driver',state})
+  });
+  handle('play-driver',action=>driverSetup.run(action));
   handle('desktop-help',require('./assistance/desktop.cjs').desktopHelp({
     current:()=>direct?.assistancePair(),
     focused:()=>process.platform==='win32'&&!!mainWindow?.isFocused()&&mainWindow.isVisible()&&!mainWindow.isMinimized()&&trustedContents(mainWindow.webContents),
@@ -424,6 +441,7 @@ function registerIPC() {
     confirm:async options=>(await dialog.showMessageBox(mainWindow,options)).response===1
   }));
   play=require('./play/ipc.cjs').playIPC({openPower:power?()=>power.openPower():undefined,handle,delivery:kind=>diagnostics.delivery(kind),pairs:()=>direct?.playPairs(),route:peer=>direct?.playRoute(peer),mayRestore:r=>direct?.mayRestorePlay(r)===true,emit:sendEvent,
+    driverOff:()=>driverSetup.run('off').then(reply=>reply?.state==='ok'),
     recordDevice:(mappedPad,text)=>diagnostics.observe({type:'play-device',mappedPad,text}),
     focused:()=>!!mainWindow?.isFocused()&&mainWindow.isVisible()&&!mainWindow.isMinimized(),
     onRetire(){

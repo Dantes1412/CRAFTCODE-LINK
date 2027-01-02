@@ -795,3 +795,63 @@ PipeWire и записи `parec`/`pw-play`, на .40 `AudioContext`/SAPI для 
    2.6 с) и паузу при сворачивании, если текущие тексты описывают старое поведение.
 5. Остальное — чек-лист владельца §11.6 (живой голос/ERLE, F310 нажатия/вибрация, A-08, A-03
    квоты, LAN-матч, AI-провайдер на .40, udev `uaccess`).
+
+## 13. XInput: до четырёх геймпадов и кнопка отключения драйвера — 02.01.2027
+
+### 13.1. Спайк B0: почему одновременно работал только один виртуальный геймпад
+
+- VIIPER v0.10.3 xbox360 жёстко задаёт USB-серийник `296013F` (`device/xbox360/device.go`):
+  второй `link-play` с VIIPER получает тот же PnP instance ID `USB\VID_045E&PID_028E\296013F`
+  и не подключается (`ready xbox` не приходит, helper печатает `unreleased\nxbox-unavailable`).
+  Проверено на .40 (2 helper-процесса).
+- ViGEmBus 1.22.0 (драйвер 1.21.442.0) выдаёт устройствам уникальные серийники 1..16
+  (`USB\VID_045E&PID_028E\01..`): параллельные `link-play`-сессии дают разные слоты XInput.
+- Ветка ViGEm в `native/play/xbox_bus_windows.go` была сломана: `IOCTL_XUSB_GET_USER_INDEX`
+  в ViGEmBus 1.22 не возвращает данные (Size/SerialNo приходят, UserIndex остаётся 0xFFFFFFFF,
+  received=0) → `requestUntil` возвращал EIO и грант отменялся (`unreleased`). Исправлено: слот
+  выводится из изменения free-маски XInput (`xboxSlotFromMask`: ровно один занятый слот), наличие
+  подтверждается через XInput (`presentAt`).
+- `selectXboxBus` предпочитает проверенный ViGEmBus (service/HWID/хеш `b6d6fa…`), VIIPER
+  остаётся fallback для ПК без ViGEmBus (тогда одновременно доступен один геймпад).
+
+### 13.2. Multi-XInput (несколько геймпадов одновременно)
+
+- `src/play/session.cjs`: `offer()` разрешает XInput-грант, если все активные гранты — XInput и
+  место свободно (лимит 4); `allowed` (очередь), recovery, не-XInput режимы и дубли мест
+  блокируют. Общий ref-counted lease `--power-hold` на все XInput-гранты (`xboxPower`).
+- `src/play/ipc.cjs`, `xbox.cjs`: `xboxPanel.valid` разрешает пробу при активных XInput-грантах;
+  `canOffer` — свежий probe со свободными слотами (free-маска).
+- `play-panel.mjs`, `play-xbox.mjs`: режим XInput выбирается при активных XInput-грантах, слоты
+  `[2,3,4,1]` минус занятые, плашка «XInput активен: N из 4 · игроки», понятные отказы; при
+  смене друга согласие сбрасывается и probe повторяется.
+- Тесты: `tests/play-multi-xbox.test.cjs` (5 тестов: multi-offer, очередь/recovery, общий lease,
+  unhealthy lease, `xboxPanel`), Go `TestXboxSlotFromFreeMask`; `npm test`: .40 (run-win) 1281
+  тест / 0 fail, .250 — 0 fail.
+- Стенд .40 (реальные `openDevice`+`link-play.exe`+ViGEm): два `link-play` одновременно дают
+  XInput-слоты 2 и 3 (`045E:028E\02`, `\03`), caps 1110 → 1111 вместе с физическим GPX (слот 0);
+  отзыв одного гранта не трогает второй; `Ctrl+Shift+F9` (stopAll) снимает все; kill `link-play`
+  освобождает слот за ~1 мс (≤1–3 с). Слот 1 на .40 был занят зависшим тестовым устройством `\01`
+  от отладочного запуска (см. §13.4).
+
+### 13.3. Кнопка «Принудительно отключить драйвер»
+
+- Native: `native/play/internal/padpower/driver_windows.go` — `ForceOff/ForceOn/DriverState`:
+  переключает проверенный ViGEmBus root device (`ROOT\SYSTEM\…`, по service `ViGEmBus`, HWID
+  `Nefarius\ViGEmBus\Gen1` и SHA-256 драйвера) и контроллер usbip-win2 (через
+  `CM_Disable_DevNode` без требования простоя; в автоматическом режиме — маркер `forced` в
+  регистрации, чтобы служба не разбудила драйвер; `--power-hold`/`Info()` при этом блокируются).
+  Дополнительно ставится постоянный маркер `HKLM\SOFTWARE\CRAFTCODE LINK Playtest\XInputForced`
+  (пишет/снимает только elevated care exe): пока он стоит, `DriverState` → `forced`, probe →
+  `xbox-disabled`, XInput-офферы отклоняются в UI и main.
+- `link-pad-care.exe --off/--on <lang> <sid>` — подтверждение MessageBox на elevated стороне;
+  `link-play.exe --driver-state`, `--driver-off-ru|en`, `--driver-on-ru|en` (запуск care exe через
+  ShellExecuteExW runas, careHash-пиннинг, без проверки защищённых игр). Пробы возвращают
+  `xbox-disabled`, `--usbip-check` → `disabled`.
+- JS: `src/play/driver.cjs` (`checkDriver/driverCommand/driverControl`: подтверждение →
+  `stopInputs` → ожидание релиза (≤3 с) → elevated helper → повторная проверка состояния),
+  IPC `play-driver` (main), блок «Драйвер XInput» в «Настройки → Геймпады» (статус, кнопка
+  «Принудительно отключить драйвер» / «Включить обратно»), кнопка «Отключить XInput» в плашке
+  комнаты и в оверлее хоста (привязана к текущим XInput-грантам).
+- Тесты: `tests/play-driver.test.cjs` (состояния, команды, порядок stop→settled→command,
+  busy/отмена/подмена состояния, привязка кнопки оверлея к грантам).
+- E2E с реальным UAC на .40 — статус в §13.4.

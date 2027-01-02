@@ -3,7 +3,7 @@ const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {input,grantable,heldState,keyInput}=require('./protocol.cjs');
 const {validOwner}=require('../window-sources.cjs');
-const reasons=new Set(['view-only','unsupported','privilege','window','focus','closed','input','timeout','xbox-missing','xbox-untrusted','xbox-unavailable']);
+const reasons=new Set(['view-only','unsupported','privilege','window','focus','closed','input','timeout','xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled']);
 
 const adapter=path.join(__dirname,'..','..','bin','link-play.exe');
 const opts={windowsHide:true,shell:false,stdio:['pipe','pipe','ignore']};
@@ -102,7 +102,7 @@ function openWindowsDevice({target,mode,slot,signal,lost,trackClose,windowFrame=
       exited=true;
       clearTimeout(force);clearTimeout(deadline);
       const clean=code===0&&!malformed&&!buffer&&
-        (live?status==='neutral':['window','unsupported','privilege','view-only','invalid','closed','focus',...(xbox?['xbox-missing','xbox-untrusted','xbox-unavailable']:[])].includes(terminal));
+        (live?status==='neutral':['window','unsupported','privilege','view-only','invalid','closed','focus',...(xbox?['xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled']:[])].includes(terminal));
       const mask=pending.reduce((value,next)=>value|next,held);
       // An old binary cannot prove a release. Never send a duplicate key-up
       // merely because an older protocol omitted the explicit confirmation.

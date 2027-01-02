@@ -79,6 +79,7 @@ const api = {
   desktopHelp: action=>invoke('desktop-help',action),
   helpBoard: options=>invoke('help-board',options),
   playAdapter: action=>invoke('play-adapter',action),
+  playDriver: action=>invoke('play-driver',action),
   play: options=>invoke('play',options),
   streamAudio: (op,token) => invoke('stream-audio',{op,token}),
   sources: type => invoke('sources', type),

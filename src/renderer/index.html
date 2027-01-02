@@ -422,6 +422,7 @@
       </section>
       <div id="playGrants"></div>
       <p id="playXboxActive" class="play-wide field-help" role="status" hidden></p>
+      <button id="playXboxOff" type="button" class="button button-secondary play-wide" hidden></button>
       <button id="playManual" type="button" aria-controls="playGrant" aria-expanded="false" class="button button-secondary" hidden></button>
       <div id="playGrant">
         <label class="field"><span>Друг</span><select id="playPeer"></select></label>
@@ -682,6 +683,16 @@
               <p id="adapterPower" role="status"></p>
               <p id="adapterModeHint"></p>
             </section>
+          </div>
+          <div class="adapter-card" id="xinputDriverCard">
+            <div class="adapter-header">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-controller"/></svg>
+              <div><h4>Драйвер XInput</h4>
+                <div role="status" aria-atomic="true"><p id="xinputDriverStatus"></p></div>
+              </div>
+              <button id="xinputDriverToggle" class="button button-secondary" type="button" hidden></button>
+            </div>
+            <p id="xinputDriverHint" class="field-help">Принудительное отключение убирает виртуальные геймпады у всех приложений до включения обратно. Понадобятся права администратора.</p>
           </div>
           <div class="adapter-download" id="adapterDownload" hidden>
             <div id="adapterProgress"></div>

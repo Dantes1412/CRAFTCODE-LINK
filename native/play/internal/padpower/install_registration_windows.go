@@ -34,7 +34,7 @@ func installUserSID(sid string) bool {
 }
 func installPower(s string) bool {
 	switch s {
-	case "active", "sleeping", "busy", "waking", "stopping":
+	case "active", "sleeping", "busy", "waking", "stopping", "forced":
 		return true
 	}
 	return Leased(s)

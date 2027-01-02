@@ -42,7 +42,7 @@ function keyInput(state,mode,text=false){
   return c===8||c===13||int(c,32,126)||int(c,0x410,0x44f)||c===0x401||c===0x451;
 }
 
-const reasons=new Set(['emergency','focus','pad','input','device','timeout','sequence','rate','source','window','view','unsupported','xbox-missing','xbox-untrusted','xbox-unavailable']);
+const reasons=new Set(['emergency','focus','pad','input','device','timeout','sequence','rate','source','window','view','unsupported','xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled']);
 const base=['v','op','grant'],offer=[...base,'mode','slot'],frame=[...base,'seq','edge','state','tick'];
 function decode(data,fast=false){
   if(typeof data!=='string'||data.length>256)return null;

@@ -342,6 +342,21 @@ function renderPanel(list){
     shared=turns(list);
   }else turnsOpen=false;
   if(!shared)participants(list);
+  if(manage&&data.xboxOff){
+    const card=node('div','','driver-off');
+    card.append(node('p',t('XInput активен. Принудительное отключение снимет геймпады до включения драйвера обратно в LINK.','XInput is active. Turning the driver off removes the controllers until it is turned back on in LINK.'),'note'));
+    card.append(button(t('Отключить XInput','Turn XInput off'),async()=>{
+      if(working||!data.xboxOff)return;
+      const previous=data;
+      working=true;draw();
+      let ok=false;
+      try{ok=await window.gamePanel.act({op:'driverOff',id:previous.xboxOff});}catch{}
+      working=false;
+      if(ok)notice(t('Драйвер XInput отключён. Включите его в «Настройки → Геймпады».','The XInput driver is off. Turn it back on in Settings → Controllers.'));
+      draw();
+    },'danger'));
+    list.append(card);
+  }
   if(data.config){
     const prefs=node('div','','play-prefs');
     for(const [key,text] of [['quickSeats',t('Использовать выбор игроков','Use player preferences')],['namedCursor',t('Имя у курсора для всех','Cursor name for everyone')]]){

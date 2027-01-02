@@ -92,7 +92,7 @@ async function checkDriver(signal,execute){
   const {stdout}=await execute(helper,['--usbip-check'],{
     signal,shell:false,windowsHide:true,timeout:8500,maxBuffer:128
   });
-  return /^(ready|missing|untrusted|unknown)\r?\n?$/.test(stdout)?stdout.trim():'unknown';
+  return /^(ready|missing|untrusted|unknown|disabled)\r?\n?$/.test(stdout)?stdout.trim():'unknown';
 }
 
 // USBip's installer automatically removes an earlier installation. Refuse

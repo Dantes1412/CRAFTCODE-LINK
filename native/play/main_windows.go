@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"craftcode.link/loopback/target"
+	"craftcode.link/play/internal/padpower"
 )
 
 var (
@@ -160,7 +162,19 @@ func run() string {
 				if managedSleep() {
 					return "ready"
 				}
+				if padpower.Disabled() {
+					return "disabled"
+				}
 				return usbipStatus()
+			case "--driver-state":
+				return driverState()
+			case "--driver-off-ru", "--driver-off-en", "--driver-on-ru", "--driver-on-en":
+				lang := os.Args[1][len(os.Args[1])-2:]
+				op := "--off"
+				if strings.HasPrefix(os.Args[1], "--driver-on") {
+					op = "--on"
+				}
+				return driverCommand(op, lang)
 			case "--power-state", "--power-hold", "--power-recover", "--automatic-ru", "--automatic-en", "--compatible-ru", "--compatible-en":
 				return powerCommand(os.Args[1])
 			case "--adapter-guard", "--adapter-check":

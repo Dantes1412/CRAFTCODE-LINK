@@ -14,7 +14,7 @@ const phase=oneOf('none','offered','waiting','starting','active','paused');
 const flag=v=>typeof v==='boolean';
 const processReason=oneOf('abnormal-exit','killed','crashed','oom','launch-failed','integrity-failure','memory-eviction','unknown');
 const reason=oneOf('none','host','guest','screen','await','network','focus','pad','input','device','timeout','sequence',
-  'xbox-missing','xbox-untrusted','xbox-unavailable','rate','source','window','view','unsupported','emergency','declined','stopped','disconnected','unknown');
+  'xbox-missing','xbox-untrusted','xbox-unavailable','xbox-disabled','rate','source','window','view','unsupported','emergency','declined','stopped','disconnected','unknown');
 const optional=test=>v=>v===null||test(v);
 const metric=limit=>optional(uint(limit));
 const audio={jitterMs:metric(60000),bufferMs:metric(60000),concealedPermille:metric(1000),txKbps:metric(100000)};

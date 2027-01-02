@@ -62,6 +62,7 @@ const files=Object.freeze({
   'resources/app/src/renderer/play-adapter.mjs':['application-source',miB],
   'resources/app/src/renderer/play-adapter.css':['application-source',miB],
   'resources/app/src/play/xbox.cjs':['application-source',miB],
+  'resources/app/src/play/driver.cjs':['application-source',miB],
   'resources/app/src/renderer/play-overlay.mjs':['application-source',miB],
   'resources/app/src/renderer/play-overlay.css':['application-source',miB],
   'resources/app/src/renderer/play-xbox.mjs':['application-source',miB],

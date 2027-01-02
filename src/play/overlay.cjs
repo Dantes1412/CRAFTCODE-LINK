@@ -10,7 +10,7 @@ const label=value=>String(value||'').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u20
 
 // Each panel handles one local game selection. Never pass profile IDs,
 // addresses, grant IDs, device details or handles into its web contents.
-function panelModel({lobby,read,options,offer,revoke,dismiss,allow,launcher,openRoom,panelMarker,canType},seats){
+function panelModel({lobby,read,options,offer,revoke,dismiss,allow,launcher,openRoom,panelMarker,canType,driverOff},seats){
   const refs=new Map();
   let actions=new Map();
   function render(){
@@ -55,6 +55,10 @@ function panelModel({lobby,read,options,offer,revoke,dismiss,allow,launcher,open
     const exclusive=hostPeers.some(s=>s.grant&&!s.sharedTurn);
     const shared=hostPeers.some(s=>s.allowed||s.sharedTurn);
     const reserved=snapshot.recovering?.some(s=>s.role==='host');
+    // Host-only emergency switch for active XInput grants. Bound to the
+    // exact grants so a stale button cannot affect a later session.
+    const xboxGrants=role==='host'&&!launcher?hostPeers.filter(s=>s.grant&&s.mode==='xbox').map(s=>s.grant):[];
+    const xboxOff=xboxGrants.length?key(JSON.stringify(['xboxoff',...xboxGrants]),{driverOff:true}):null;
     const config=role==='host'&&!launcher&&seats==='turn'&&canType?.()&&options?
       key(JSON.stringify(['options',snapshot.namedCursor,snapshot.quickSeats]),{config:true}):null;
     for(const s of snapshot.peers){
@@ -90,7 +94,7 @@ function panelModel({lobby,read,options,offer,revoke,dismiss,allow,launcher,open
     for(const id of refs.keys())if(!used.has(id))refs.delete(id);
     actions=next;
     return {...(config&&{config,quickSeats:!!snapshot.quickSeats,namedCursor:!!snapshot.namedCursor}),
-      ...(role==='host'&&reserved&&{reserved:true}),...(details&&{details}),...(marker&&{marker}),...(seats==='privilege'&&{higherPrivileges:true}),...(shared&&role==='host'&&!launcher&&{shared:true}),players,friends,connections,launcher,role,phase,ownRequest,canInvite,busy:roster.busy,
+      ...(xboxOff&&{xboxOff}),...(role==='host'&&reserved&&{reserved:true}),...(details&&{details}),...(marker&&{marker}),...(seats==='privilege'&&{higherPrivileges:true}),...(shared&&role==='host'&&!launcher&&{shared:true}),players,friends,connections,launcher,role,phase,ownRequest,canInvite,busy:roster.busy,
       en:require('../native-language.cjs').current==='en'};
   }
   function command(action){
@@ -107,6 +111,12 @@ function panelModel({lobby,read,options,offer,revoke,dismiss,allow,launcher,open
     }
     // The pre-game panel has no window, device or grant capability.
     if(!item)return false;
+    // Only the local host can ask main to switch the XInput drivers off.
+    // The confirmation dialog and the elevated switch stay in the main process.
+    if(action.op==='driverOff'){
+      if(!item.driverOff||Object.keys(action).length!==2)return false;
+      return typeof driverOff==='function'?driverOff():false;
+    }
     if(action.op==='invite'&&item.friend&&Object.keys(action).length===2)return lobby.invite(item.friend);
     if(launcher||!item.managed)return false;
     const s=item.s;

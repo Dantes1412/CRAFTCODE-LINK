@@ -22,7 +22,7 @@ function suggestSeats({peers,recovering=[]}){
   for(const p of pending.filter(p=>!p.suggested).sort((a,b)=>Number(b.request.mode==='pad')-Number(a.request.mode==='pad')))
     assign(p,[2,3,4,5,6,7,8].find(n=>fits(p,n)));
 }
-function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,onRetire,delivery,recordDevice}){
+function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,driverOff,onRetire,delivery,recordDevice}){
   let windowFrame=false,namedCursor=false,quickSeats=false,dot=null;
   function clearDot(){
     if(!dot)return;
@@ -145,6 +145,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
     try{
       const next=overlay({target:session.target,windowFrame,canType:()=>!!valid()&&probe?.approved===true,
         read:()=>valid()?snapshot:null,
+        driverOff:()=>typeof driverOff==='function'?driverOff():false,
         options:(named,quick)=>{
           if(!valid()||!probe?.approved||!session.sharing)return false;
           if(namedCursor!==named)clearDot();

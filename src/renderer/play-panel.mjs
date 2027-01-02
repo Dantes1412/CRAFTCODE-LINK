@@ -42,7 +42,7 @@ const reasons={
   input:t('Игра перестала принимать ввод.','The game stopped responding to controls.')
 };
 export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,invite,gameView,directTrack,delegationChanged,preserveDirectWatch}){
-  let snapshot={peers:[],sharing:false},armed='',disarm=null,accepted='',controller=null,busy=false;
+  let snapshot={peers:[],sharing:false},armed='',disarm=null,accepted='',controller=null,busy=false,xboxOffBusy=false;
   let permissionKey='',seatToken='',capability='',rosterKey='',chromeToken=null;
   const btn=$('playBtn'),dialog=$('playDialog'),status=$('playStatus'),bar=$('playBar'),video=$('remoteVideo');
   const frames=freshFrameGate(video,stageChanged);
@@ -501,6 +501,12 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
         t('XInput активен: ','XInput active: ')+xboxActive.length+t(' из 4',' of 4')+' · '+
         xboxActive.map(g=>'P'+g.slot+' — '+person(g.peer)+(Number.isInteger(g.xboxIndex)?' · XInput #'+(g.xboxIndex+1):'')).join(', '):'';
     }
+    const xboxOff=$('playXboxOff');
+    if(xboxOff){
+      xboxOff.hidden=!isHost||!xboxActive.length||typeof api.playDriver!=='function';
+      xboxOff.textContent=t('Отключить XInput','Turn XInput off');
+      xboxOff.disabled=xboxOffBusy||busy;
+    }
     const current=$('playCurrent');
     current.hidden=true;
     if(returning&&restoring){
@@ -907,6 +913,17 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
   });
   btn.onclick=$('playReview').onclick=show;
   $('playStop').onclick=()=>canStopAll()?void command({op:'emergency'}):release();
+  $('playXboxOff').onclick=async()=>{
+    if(xboxOffBusy||typeof api.playDriver!=='function'||!host()||!active().some(g=>g.mode==='xbox'))return;
+    xboxOffBusy=true;status.textContent='';refresh();
+    let reply=null;
+    try{reply=await api.playDriver('off');}catch{}
+    xboxOffBusy=false;
+    if(reply?.state!=='ok'&&reply?.state!=='cancelled')status.textContent=reply?.state==='busy'?
+      t('Дождитесь завершения другой операции.','Wait for another operation to finish.'):
+      reply?.state==='unsupported'?'':t('Не удалось отключить драйвер XInput. Проверьте состояние в «Настройки → Геймпады».','Could not turn the XInput driver off. Check its state in Settings → Controllers.');
+    refresh();
+  };
   $('playClose').onclick=()=>{close();sidebar(false);btn.focus({preventScroll:true});};
   $('playChoose').onclick=()=>{
     if(!snapshot.sharing&&!active().length){

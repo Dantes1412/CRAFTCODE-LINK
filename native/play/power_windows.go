@@ -181,6 +181,74 @@ func recoverPower() string {
 	return "done"
 }
 
+// driverState reports the reviewed XInput driver devices for Settings.
+func driverState() string {
+	if viiperChannel != "playtest" || careHash == "" || windows.GetCurrentProcessToken().IsElevated() {
+		return "unsupported"
+	}
+	return padpower.DriverState()
+}
+
+// driverCommand launches the pinned elevated helper for one explicit
+// force-off/on consent. It never checks the protected-game list: removing a
+// virtual controller must stay possible even beside a game. No path, device
+// or PID is accepted from the caller.
+func driverCommand(op, lang string) string {
+	if viiperChannel != "playtest" || careHash == "" || windows.GetCurrentProcessToken().IsElevated() {
+		return "unsupported"
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "error"
+	}
+	path := filepath.Join(filepath.Dir(exe), "link-pad-care.exe")
+	file := carePin(path)
+	if file == nil {
+		return "untrusted"
+	}
+	defer file.Close()
+	sid := padpower.LocalSID()
+	if sid == "" {
+		return "error"
+	}
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return "error"
+	}
+	verb, _ := windows.UTF16PtrFromString("runas")
+	target, _ := windows.UTF16PtrFromString(path)
+	args, _ := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{op, lang, sid}))
+	cwd, _ := windows.UTF16PtrFromString(sys)
+	info := shellInfo{Mask: 0x40 | 0x100, Verb: verb, File: target, Parameters: args, Directory: cwd, Show: windows.SW_SHOWNORMAL}
+	info.Size = uint32(unsafe.Sizeof(info))
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE) != nil {
+		return "error"
+	}
+	defer windows.CoUninitialize()
+	ok, _, code := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
+	if ok == 0 || info.Process == 0 {
+		if code == windows.ERROR_CANCELLED {
+			return "cancelled"
+		}
+		return "error"
+	}
+	defer windows.CloseHandle(info.Process)
+	ended, err := windows.WaitForSingleObject(info.Process, windows.INFINITE)
+	var exit uint32
+	if err != nil || ended != windows.WAIT_OBJECT_0 || windows.GetExitCodeProcess(info.Process, &exit) != nil {
+		return "error"
+	}
+	if exit == 2 {
+		return "cancelled"
+	}
+	if exit != 0 {
+		return "error"
+	}
+	return "ok"
+}
+
 func powerCommand(op string) string {
 	if viiperChannel != "playtest" || careHash == "" || windows.GetCurrentProcessToken().IsElevated() {
 		return "unsupported"

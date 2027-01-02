@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"craftcode.link/play/internal/padpower"
 )
 
 // SetupAPI supplies the device path. Never accept one from a profile, the
@@ -214,6 +216,13 @@ func selectXboxBus() (xboxBus, string) {
 	system := syscall.UTF16ToString(buffer[:count])
 	if !filepath.IsAbs(system) {
 		return nil, xboxUnavailable
+	}
+	// Every reviewed driver was switched off on purpose. Automatic sleep is
+	// not a forced state and keeps the probe semantics below.
+	if !managedSleep() {
+		if state := padpower.DriverState(); state == "disabled" || state == "forced" {
+			return nil, xboxDisabled
+		}
 	}
 	// ViGEmBus gives every virtual controller a unique serial, so several
 	// pads can coexist. Prefer the reviewed driver whenever it is installed

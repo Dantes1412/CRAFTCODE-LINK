@@ -25,6 +25,35 @@ func run(args []string) int {
 		}
 		return 1
 	}
+	if len(args) == 3 && (args[0] == "--off" || args[0] == "--on") &&
+		windows.GetCurrentProcessToken().IsElevated() &&
+		(args[1] == "ru" || args[1] == "en") && args[2] != "" && args[2] == padpower.LocalSID() {
+		off := args[0] == "--off"
+		// A registered automatic component belongs to the enrolling user.
+		if owner, _, _, _, ok := padpower.Registration(); ok && owner != args[2] {
+			return 1
+		}
+		msg := "Включить драйверы виртуальных геймпадов XInput обратно? Windows снова покажет их системе."
+		if off {
+			msg = "Принудительно отключить драйверы виртуальных геймпадов XInput на этом ПК? Активные геймпады отключатся. Новые не появятся, пока вы не включите драйвер обратно в LINK. Другие программы, использующие USB/IP или ViGEmBus, тоже потеряют виртуальные устройства."
+		}
+		if args[1] == "en" {
+			msg = "Turn the virtual XInput controller drivers back on? Windows will expose them to the system again."
+			if off {
+				msg = "Force-disable the virtual XInput controller drivers on this PC? Active controllers will disconnect. New controllers will not appear until you turn the driver back on in LINK. Other apps that use USB/IP or ViGEmBus will also lose virtual devices."
+			}
+		}
+		title, _ := windows.UTF16PtrFromString("CRAFTCODE LINK Playtest · XInput")
+		text, _ := windows.UTF16PtrFromString(msg)
+		yes, err := windows.MessageBox(0, text, title, windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2|windows.MB_SETFOREGROUND)
+		if err != nil || yes != 6 {
+			return 2
+		}
+		if off && !padpower.ForceOff() || !off && !padpower.ForceOn() {
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 3 || !windows.GetCurrentProcessToken().IsElevated() ||
 		(args[0] != "--enroll" && args[0] != "--remove") || (args[1] != "ru" && args[1] != "en") ||
 		args[2] == "" || args[2] != padpower.LocalSID() {

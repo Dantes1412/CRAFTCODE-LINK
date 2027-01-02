@@ -14,6 +14,7 @@ const (
 	xboxUnavailable = "xbox-unavailable"
 	xboxMissing     = "xbox-missing"
 	xboxUntrusted   = "xbox-untrusted"
+	xboxDisabled    = "xbox-disabled"
 )
 
 func (setup inputSetup) optionsValid() bool {

@@ -2428,5 +2428,7 @@
   "Ожидаем включения игровой сети…": "Waiting for the game network…",
   "Чат доступен. Для игры включите игровую сеть на своём ПК.": "Chat is available. Enable the game network on your PC to play.",
   "Звук системы": "System audio",
-  "Вывод очищен. Сохранённый файл отчёта остался на диске.": "Output cleared. The saved report file remains on disk."
+  "Вывод очищен. Сохранённый файл отчёта остался на диске.": "Output cleared. The saved report file remains on disk.",
+  "Драйвер XInput": "XInput driver",
+  "Принудительное отключение убирает виртуальные геймпады у всех приложений до включения обратно. Понадобятся права администратора.": "Force-disable removes the virtual controllers from every app until you turn the driver back on. Administrator approval is required."
 }

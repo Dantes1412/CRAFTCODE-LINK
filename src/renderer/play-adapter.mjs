@@ -15,9 +15,18 @@ const stages={
   prepare:t('Готовим компоненты для Windows…','Preparing components for Windows…'),
   cancel:t('Отменяем загрузку…','Cancelling download…')
 };
+const driverStates={
+  enabled:t('Драйвер XInput включён. Виртуальные геймпады доступны приложениям.','The XInput driver is on. Virtual controllers are available to apps.'),
+  disabled:t('Драйвер XInput отключён принудительно. Виртуальные геймпады не появятся, пока вы не включите его обратно.','The XInput driver is force-disabled. Virtual controllers will not appear until you turn it back on.'),
+  forced:t('Драйвер XInput отключён принудительно. Виртуальные геймпады не появятся, пока вы не включите его обратно.','The XInput driver is force-disabled. Virtual controllers will not appear until you turn it back on.'),
+  absent:t('Виртуальные драйверы XInput на этом ПК не найдены.','No virtual XInput drivers were found on this PC.'),
+  blocked:t('Не удалось подтвердить состояние драйвера XInput.','Could not verify the XInput driver state.'),
+  unsupported:t('Управление драйвером доступно в LINK Playtest на ПК x64 с Windows 10 версии 1903 или новее.','Driver control requires LINK Playtest on an x64 PC running Windows 10 version 1903 or later.')
+};
 const messages={
   ready:t('Компоненты готовы','Components ready'),
   missing:t('Нужна настройка','Setup required'),
+  disabled:t('Драйвер XInput отключён. Включите его обратно.','The XInput driver is disabled. Turn it back on.'),
   untrusted:t('Не удалось подтвердить версию компонента.','Could not verify a component version.'),
   unsupported:t('Настройка доступна в LINK Playtest на ПК x64 с Windows 10 версии 1903 или новее.','Setup requires LINK Playtest on an x64 PC running Windows 10 version 1903 or later.'),
   busy:t('Завершите звонок, игровую LAN и передачу файлов. Повторите проверку.','Finish calls, Game LAN sessions and file transfers, then check again.'),
@@ -35,6 +44,7 @@ const messages={
 };
 const components={
   ready:t('Установлен','Installed'),missing:t('Не установлен','Missing'),
+  disabled:t('Отключён','Disabled'),
   untrusted:t('Не проверен','Unverified'),unknown:t('Нет данных','Unknown')
 };
 const powerStates={
@@ -66,7 +76,36 @@ export function bindPlayAdapter($,api,inCall){
   const panel=$('pref-controllers'),status=$('adapterStatus'),slots=$('adapterSlots');
   const buttons={check:$('adapterCheck'),install:$('adapterInstall'),repair:$('adapterRepair'),remove:$('adapterRemove'),apps:$('adapterApps'),
     compatible:$('adapterCompatible'),automatic:$('adapterAutomatic')};
+  const driverStatus=$('xinputDriverStatus'),driverToggle=$('xinputDriverToggle');
   const download=$('adapterDownload'),cancel=$('adapterCancel');
+  let driverState='',driverPending=false,driverError=false;
+  function drawDriver(){
+    const available=typeof api.playDriver==='function'&&driverState!=='unsupported';
+    const off=driverState==='disabled'||driverState==='forced';
+    driverStatus.textContent=driverError?t('Не удалось переключить драйвер XInput. Проверьте состояние и повторите попытку.','Could not switch the XInput driver. Check the state and try again.'):
+      driverStates[driverState]||driverStates.unsupported;
+    driverStatus.dataset.state=driverState||'unknown';
+    const canSwitch=available&&['enabled','disabled','forced'].includes(driverState);
+    driverToggle.hidden=!canSwitch;
+    driverToggle.textContent=off?t('Включить обратно','Turn back on'):t('Принудительно отключить драйвер','Force-disable driver');
+    driverToggle.disabled=driverPending||!!pending;
+  }
+  async function refreshDriver(){
+    if(typeof api.playDriver!=='function'){driverState='unsupported';drawDriver();return;}
+    try{driverState=(await api.playDriver('state'))?.state||'unsupported';}catch{driverState='unsupported';}
+    driverError=false;drawDriver();
+  }
+  driverToggle.onclick=async()=>{
+    if(driverPending||typeof api.playDriver!=='function'||!['enabled','disabled','forced'].includes(driverState))return;
+    const action=driverState==='disabled'||driverState==='forced'?'on':'off';
+    driverPending=true;driverError=false;drawDriver();
+    try{
+      const reply=await api.playDriver(action);
+      if(reply?.driver)driverState=reply.driver;
+      if(reply?.state!=='ok'&&reply?.state!=='cancelled')driverError=true;
+    }catch{driverError=true;}
+    finally{driverPending=false;drawDriver();}
+  };
   const gameSession=$('gameSession'),inLan=()=>!gameSession.hidden;
   $('adapterModeTitle').textContent=t('Режим работы драйвера','Driver mode');
   buttons.compatible.textContent=t('Совместимый','Compatible');
@@ -138,6 +177,7 @@ export function bindPlayAdapter($,api,inCall){
       // Preserve keyboard focus while the native consent dialog is open.
       button.setAttribute('aria-disabled',String(button.disabled||!!pending));
     }
+    drawDriver();
     if(panel.contains(focused)&&!panel.hidden&&document.hasFocus()&&(focused.closest('[hidden]')||focused.matches(':disabled'))){
       buttons.check.focus({preventScroll:true});
     }
@@ -170,7 +210,7 @@ export function bindPlayAdapter($,api,inCall){
         'VIIPER и usbip-win2 входят в комплект. Нажмите «Включить XInput» и подтвердите установку драйвера в Windows. USB-устройства могут ненадолго отключиться. Возможна перезагрузка.',
         'VIIPER and usbip-win2 are included. Choose Enable XInput and approve the driver installation in Windows. USB devices may briefly disconnect. A restart may be needed.');
     },
-    refresh:()=>run('check'),
+    refresh(){void run('check');void refreshDriver();},
     syncCall(){if(!panel.hidden&&lastCall!==inCall())draw();}
   };
 }
