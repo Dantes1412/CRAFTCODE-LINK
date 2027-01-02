@@ -368,8 +368,7 @@ func ForceOff() bool {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return false
 	}
-	powerLock.Lock()
-	defer powerLock.Unlock()
+	// SetEnabled/changePower take powerLock themselves; do not hold it here.
 	vigem := switchVigem(true)
 	usbip := forcedUsbip(true)
 	if !usbip {
@@ -388,8 +387,6 @@ func ForceOn() bool {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return false
 	}
-	powerLock.Lock()
-	defer powerLock.Unlock()
 	usbip := forcedUsbip(false)
 	vigem := switchVigem(false)
 	if usbip && setForcedMarker(false) && vigem {
