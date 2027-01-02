@@ -32,7 +32,7 @@ export function seatFocus(){
 
 // A wish list, never a permission. Only the existing invitation panel can
 // accept controls, after the player sees the host's final choice and video.
-export function seatPanel({$,t,command,refresh,person,labels,review,quick,issues=()=>[],reconnect}){
+export function seatPanel({$,t,command,refresh,person,labels,review,quick,issues=()=>[],reconnect,linux}){
   const lobby=$('playSeatLobby'),methods=$('playMethods'),places=$('playPlaces');
   const preferences=$('playPreferences'),guide=$('playSeatGuide'),ask=$('playAsk');
   const list=$('playRequests'),btn=$('playBtn'),status=$('playStatus');
@@ -92,7 +92,9 @@ export function seatPanel({$,t,command,refresh,person,labels,review,quick,issues
     guide.textContent=!peer?t('Ждём подключения к игровой сессии.','Waiting for the game connection.'):
       !ready?t('Пока нет ответа. Для заявок нужен обновлённый LINK у ведущего. Он может пригласить вас сам.','No response yet. Seat requests require an updated host. The host can still invite you.'):
       request?t('Место можно изменить по предложению ведущего. Управление включится только после вашего согласия.','The host can suggest another seat. You have the final say before controls are enabled.'):
-      mode()==='pad'?t('XInput доступен на P1–P4. Также можно играть геймпадом вместо клавиатуры.','XInput is available on P1–P4. You can also use a controller for keyboard input.'):
+      mode()==='pad'?(typeof linux==='function'&&linux()===true?
+        t('Виртуальный геймпад доступен на P1–P4. Также можно играть геймпадом вместо клавиатуры.','Virtual gamepad is available on P1–P4. You can also use a controller for keyboard input.'):
+        t('XInput доступен на P1–P4. Также можно играть геймпадом вместо клавиатуры.','XInput is available on P1–P4. You can also use a controller for keyboard input.')):
       mode()==='pointer'?t('Левая и правая кнопки мыши. Вернуть ход — Ctrl + Shift + F8.','Left and right click. Return your turn with Ctrl + Shift + F8.'):
       mode()==='actions'?t('Стрелки, пробел, Enter, Home и End.','Arrow keys, Space, Enter, Home and End.'):
       labels[mode()]+t('. Заявка не даёт доступа к игре.','. A request does not grant control.');
@@ -124,7 +126,7 @@ export function seatPanel({$,t,command,refresh,person,labels,review,quick,issues
       info.append(label,hint);
       open.type=deny.type='button';open.className='button button-secondary';deny.className='close-button';
       open.textContent=action==='busy'?t('Занято','Busy'):
-        action==='offer'?t('Предложить P','Offer P')+assigned:action==='pad'?'XInput':t('Настроить','Review');
+        action==='offer'?t('Предложить P','Offer P')+assigned:action==='pad'?(typeof linux==='function'&&linux()===true?t('Геймпад','Gamepad'):'XInput'):t('Настроить','Review');
       open.disabled=action==='busy';open.classList.toggle('button-primary',action==='offer');
       open.setAttribute('aria-label',open.textContent+' · '+label.textContent+' · '+names[mode]);
       open.onclick=()=>review(s,action);

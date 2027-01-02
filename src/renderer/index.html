@@ -655,6 +655,7 @@
             </div>
           </div>
           <p id="localPadEnded" class="field-help" role="status" hidden></p>
+          <div id="adapterWindows">
           <p class="field-help">В локальной игре с поддержкой XInput геймпад друга появится на вашем ПК как отдельное устройство. Гостю ничего устанавливать не нужно.</p>
           <div class="adapter-card">
             <div class="adapter-header">
@@ -713,6 +714,25 @@
             <button type="button" id="adapterApps" class="entry-link" aria-describedby="adapterShared">Приложения Windows<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
           </div>
           <p class="field-help adapter-safety">Только для локальных игр без античита. Системный геймпад виден другим приложениям. На каждый ход нужно согласие обоих игроков.</p>
+          </div>
+          <div class="adapter-card" id="virtualPadCard" hidden>
+            <div class="adapter-header">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-controller"/></svg>
+              <div><h4 data-pref-focus="virtualPadCheck">Виртуальный геймпад (uinput)</h4>
+                <div role="status" aria-atomic="true"><p id="virtualPadStatus"></p></div>
+              </div>
+              <button id="virtualPadCheck" class="button button-secondary" type="button">Проверить</button>
+            </div>
+            <p class="field-help">Гости получают отдельный виртуальный геймпад. Работает до четырёх геймпадов одновременно.</p>
+            <div class="adapter-actions">
+              <button id="virtualPadToggle" class="button button-secondary" type="button" hidden>Отключить геймпады</button>
+            </div>
+            <p class="field-help">Если нет доступа к /dev/uinput, установите правило udev uaccess один раз через sudo. Для работы LINK права root не нужны.</p>
+            <p class="field-help"><code>echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-craftlink-uinput.rules</code></p>
+            <p class="field-help"><code>sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger --name-match=uinput</code></p>
+            <p class="field-help">Не добавляйте пользователя в группу input: она даёт доступ ко всем устройствам ввода. Правило uaccess выдаёт доступ только активному пользователю.</p>
+            <p class="field-help adapter-safety">Только для локальных игр без античита. Виртуальный геймпад виден системе. При закрытии LINK или остановке управления он исчезает.</p>
+          </div>
         </section>
         <section id="pref-diagnostics" hidden>
           <h3>Диагностика</h3>

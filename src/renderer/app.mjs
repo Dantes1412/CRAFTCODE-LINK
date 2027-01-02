@@ -1974,7 +1974,10 @@ function settingsPane(pane) {
   if(pane==='storage')storageControls?.refresh();
   if(pane==='controllers'){
     adapterControls?.refresh();
-    if($('settingsDialog').open)$('adapterCheck').focus({preventScroll:true});
+    if($('settingsDialog').open){
+      const focusTarget=state.environment?.platform==='linux'?$('virtualPadCheck'):$('adapterCheck');
+      focusTarget?.focus({preventScroll:true});
+    }
   }else adapterControls?.stopTest();
   if(pane==='diagnostics'){diagnosticRecorder?.refresh();aiDiagnostics?.refresh();}
 }
@@ -2450,7 +2453,7 @@ async function init() {
   bindUI();
   bindSettingsNavigation($);
   storageControls=bindStorageControls($,api);
-  adapterControls=bindPlayAdapter($,api,()=>!!(state.session||state.starting));
+  adapterControls=bindPlayAdapter($,api,()=>!!(state.session||state.starting),()=>state.environment?.platform);
   diagnosticRecorder=bindDiagnosticRecorder($,api,confirmAction);
   aiDiagnostics=bindAiDiagnostics($,api,{t:(ru,en)=>language==='en'?en:ru});
   const guide=bindHelpCenter({$,showDialog,closeDialog});
@@ -2641,6 +2644,7 @@ async function init() {
   if(!direct.active())await internet.start();
   identityChanged();
   state.environment = await api.environment();
+  adapterControls?.platformChanged?.();
   if(state.environment.installation?.status==='mismatch')toast(installationMessage(state.environment.installation),true);
   const windows=state.environment.platform==='win32';
   $('captureBorderInfo').hidden=!windows;

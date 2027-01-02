@@ -22,7 +22,7 @@ function suggestSeats({peers,recovering=[]}){
   for(const p of pending.filter(p=>!p.suggested).sort((a,b)=>Number(b.request.mode==='pad')-Number(a.request.mode==='pad')))
     assign(p,[2,3,4,5,6,7,8].find(n=>fits(p,n)));
 }
-function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,driverOff,onRetire,delivery,recordDevice}){
+function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,now=()=>performance.now(),open=openDevice,openPower,seats=availableSeats,checkXbox,overlay,launcher,driverOff,onRetire,delivery,recordDevice,platform=process.platform,xboxGate}){
   let windowFrame=false,namedCursor=false,quickSeats=false,dot=null;
   function clearDot(){
     if(!dot)return;
@@ -115,7 +115,20 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
   // Only other XInput grants may already be active; any other grant or a
   // shared-turn seat keeps the exclusive rule.
   const xboxAvailable=()=>![...session.peers.values()].some(e=>e.grant&&e.grant.mode!=='xbox');
-  const xbox=xboxPanel({check:checkXbox,now,valid:(target,token)=>!!target&&!!token&&
+  // On Linux the virtual gamepad probe reports a full seat mask; derive the
+  // live free seats from every offered or active xbox grant (P1..P4 bits).
+  const check=platform==='linux'&&typeof checkXbox==='function'?async(target,signal)=>{
+    const result=await checkXbox(target,signal);
+    if(!result||result.state!=='ready')return result;
+    if(result.free!==undefined&&result.free!==15)return result;
+    let occupied=0;
+    for(const ep of session.peers.values()){
+      const g=ep.grant;
+      if(g&&g.mode==='xbox'&&Number.isInteger(g.slot)&&g.slot>=1&&g.slot<=4)occupied|=1<<(g.slot-1);
+    }
+    return {...result,free:(~occupied)&15};
+  }:checkXbox;
+  const xbox=xboxPanel({check,now,gate:()=>xboxGate?xboxGate():true,valid:(target,token)=>!!target&&!!token&&
     target===session.target&&token===activeToken&&session.sharing&&overlayState!=='view-only'&&
     !!probe?.approved&&focused()&&!session.recovery.anyHost()&&xboxAvailable()});
   function offer(peer,channel,mode,slot,request,text=false,confirmXbox=false,addressBar=false){
@@ -356,6 +369,7 @@ function playIPC({handle,route,mayRestore,pairs=()=>null,emit,focused,shortcut,n
     }
   });
   return {reset,reconnecting,selection,cancelSelection,poll,stopInputs:emergency,
+    xboxReset(){xbox.reset();},
     releasing:()=>session.closing.size>0,whenReleased:()=>session.whenReleased(),
     captureAuthority:role=>session.game.capture(role),snapshot:()=>snapshot,blur(){
     for(const ep of session.peers.values())if(session.game.role(ep)==='guest'&&ep.grant&&ep.grant.phase!=='offered')session.away(ep.peer,ep.grant.id);

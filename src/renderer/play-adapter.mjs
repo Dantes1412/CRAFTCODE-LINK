@@ -71,9 +71,19 @@ function slotSummary(mask){
   return t('Свободно '+count+' из 4 мест XInput',count+' of 4 XInput slots free');
 }
 
-export function bindPlayAdapter($,api,inCall){
+export function bindPlayAdapter($,api,inCall,platform){
+  const isLinux=()=>(typeof platform==='function'?platform():platform)==='linux';
   const stopTest=bindControllerTest($,t);
   const panel=$('pref-controllers'),status=$('adapterStatus'),slots=$('adapterSlots');
+  const virtualPadCard=$('virtualPadCard'),virtualPadStatus=$('virtualPadStatus'),
+    virtualPadCheck=$('virtualPadCheck'),virtualPadToggle=$('virtualPadToggle');
+  const windowsAdapter=$('adapterWindows');
+  function applyPlatform(){
+    const linux=isLinux();
+    if(windowsAdapter)windowsAdapter.hidden=linux;
+    if(virtualPadCard)virtualPadCard.hidden=!linux;
+    return linux;
+  }
   const buttons={check:$('adapterCheck'),install:$('adapterInstall'),repair:$('adapterRepair'),remove:$('adapterRemove'),apps:$('adapterApps'),
     compatible:$('adapterCompatible'),automatic:$('adapterAutomatic')};
   const driverStatus=$('xinputDriverStatus'),driverToggle=$('xinputDriverToggle');
@@ -112,6 +122,48 @@ export function bindPlayAdapter($,api,inCall){
   buttons.automatic.textContent=t('Автоматический','Automatic');
   $('adapterInLan').textContent=t('Чтобы изменить компоненты или режим драйвера, сначала выйдите из игровой LAN.','Leave Game LAN before changing components or driver mode.');
   let pending='',result={},lastCall,stage='';
+  const virtualPadStates={
+    enabled:t('Готово. Гости смогут получить виртуальный геймпад.','Ready. Guests can receive a virtual gamepad.'),
+    blocked:t('Нет доступа к /dev/uinput. Добавьте правило udev uaccess.','No access to /dev/uinput. Add the udev uaccess rule.'),
+    absent:t('Нет /dev/uinput или хелпера link-input.','No /dev/uinput or the link-input helper.'),
+    forced:t('Геймпады отключены принудительно. Новые не появятся, пока вы не нажмёте «Включить обратно».','Gamepads are force-disabled. New ones will not appear until you select Turn back on.'),
+    unsupported:t('Управление геймпадами недоступно.','Gamepad control is unavailable.')
+  };
+  let padState='',padPending=false,padMessage='';
+  function drawVirtualPad(){
+    if(!virtualPadCard)return;
+    const key=Object.hasOwn(virtualPadStates,padState)?padState:'';
+    virtualPadStatus.textContent=padMessage||(key?virtualPadStates[key]:'');
+    virtualPadStatus.dataset.state=key||'unknown';
+    const canToggle=key==='enabled'||key==='forced';
+    virtualPadToggle.hidden=!canToggle;
+    virtualPadToggle.textContent=key==='forced'?t('Включить обратно','Turn back on'):t('Отключить геймпады','Turn gamepads off');
+    virtualPadToggle.disabled=padPending||!!pending;
+    virtualPadCheck.disabled=padPending;
+  }
+  async function refreshVirtualPad(){
+    if(typeof api.playDriver!=='function'){padState='unsupported';padMessage='';drawVirtualPad();return;}
+    try{padState=(await api.playDriver('state'))?.state||'unsupported';}catch{padState='unsupported';}
+    padMessage='';drawVirtualPad();
+  }
+  virtualPadCheck.textContent=t('Проверить','Check');
+  virtualPadCheck.onclick=()=>{if(!padPending)void refreshVirtualPad();};
+  virtualPadToggle.onclick=async()=>{
+    if(padPending||typeof api.playDriver!=='function')return;
+    const action=padState==='forced'?'on':padState==='enabled'?'off':'';
+    if(!action)return;
+    padPending=true;padMessage='';drawVirtualPad();
+    const failed=()=>t('Не удалось переключить геймпады. Проверьте состояние и повторите попытку.','Could not switch the gamepads. Check the state and try again.');
+    try{
+      const reply=await api.playDriver(action);
+      if(reply&&typeof reply.driver==='string'&&Object.hasOwn(virtualPadStates,reply.driver))padState=reply.driver;
+      if(reply?.state==='ok'||reply?.state==='cancelled')padMessage='';
+      else if(reply?.state==='busy')padMessage=t('Дождитесь завершения другой операции.','Wait for another operation to finish.');
+      else if(reply?.state==='unsupported'){padState='unsupported';padMessage='';}
+      else padMessage=failed();
+    }catch{padMessage=failed();}
+    finally{padPending=false;drawVirtualPad();}
+  };
   function progress({bytes,total}){
     if(!['install','repair'].includes(pending)||stage==='cancel'||stage==='prepare'||!Number.isSafeInteger(bytes)||
       !Number.isSafeInteger(total)||total<=0||bytes<0||bytes>total)return;
@@ -179,7 +231,8 @@ export function bindPlayAdapter($,api,inCall){
     }
     drawDriver();
     if(panel.contains(focused)&&!panel.hidden&&document.hasFocus()&&(focused.closest('[hidden]')||focused.matches(':disabled'))){
-      buttons.check.focus({preventScroll:true});
+      const target=isLinux()?virtualPadCheck:buttons.check;
+      if(target&&!target.closest('[hidden]'))target.focus({preventScroll:true});
     }
   }
   async function run(action){
@@ -202,7 +255,8 @@ export function bindPlayAdapter($,api,inCall){
   };
   // The LAN can close independently while this pane is open. The main
   // process still verifies both session owners before asking for consent.
-  new MutationObserver(()=>{if(!panel.hidden)draw();}).observe(gameSession,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(()=>{if(!panel.hidden&&!isLinux())draw();}).observe(gameSession,{attributes:true,attributeFilter:['hidden']});
+  applyPlatform();
   return {
     progress,stopTest,
     useLocalKit(){
@@ -210,7 +264,13 @@ export function bindPlayAdapter($,api,inCall){
         'VIIPER и usbip-win2 входят в комплект. Нажмите «Включить XInput» и подтвердите установку драйвера в Windows. USB-устройства могут ненадолго отключиться. Возможна перезагрузка.',
         'VIIPER and usbip-win2 are included. Choose Enable XInput and approve the driver installation in Windows. USB devices may briefly disconnect. A restart may be needed.');
     },
-    refresh(){void run('check');void refreshDriver();},
-    syncCall(){if(!panel.hidden&&lastCall!==inCall())draw();}
+    refresh(){
+      if(applyPlatform()){void refreshVirtualPad();return;}
+      void run('check');void refreshDriver();
+    },
+    platformChanged(){
+      if(applyPlatform())drawVirtualPad();
+    },
+    syncCall(){if(!panel.hidden&&!isLinux()&&lastCall!==inCall())draw();}
   };
 }

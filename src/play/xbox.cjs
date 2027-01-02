@@ -6,8 +6,29 @@ const {validOwner}=require('../window-sources.cjs');
 // Read-only, local checks. Never enumerate remote controllers or pass any
 // executable, flags, device ID or installation path from the renderer.
 const adapter=path.join(__dirname,'..','..','bin','link-play.exe');
+// Linux creates virtual pads through uinput; a persistent marker blocks the
+// probe until the local owner turns gamepads back on. Availability is checked
+// synchronously, so link-play.exe is never spawned on Linux.
+async function checkLinuxXbox(target,signal,options={}){
+  if(signal?.aborted||!validOwner(target))return null;
+  try{
+    const forced=typeof options.forced==='function'?options.forced:
+      options.markerPath?()=>require('./driver.cjs').linuxForced(options.markerPath):()=>false;
+    if(forced())return {state:'xbox-disabled'};
+    if(signal?.aborted)return null;
+    const available=typeof options.available==='function'?options.available:require('../linux/input.cjs').available;
+    const result=available();
+    if(signal?.aborted)return null;
+    if(result?.ok)return {state:'ready',free:15};
+    if(result?.reason==='helper-missing')return {state:'xbox-missing'};
+    if(result?.reason==='permission')return {state:'permission'};
+    return {state:'xbox-unavailable'};
+  }catch{return null;}
+}
+
 const failed=new Set(['xbox-untrusted','xbox-unavailable','xbox-missing','xbox-disabled','privilege','unsupported','view-only']);
-function checkXbox(target,signal,launch=spawn){
+function checkXbox(target,signal,launch=spawn,options={}){
+  if((options?.platform||process.platform)==='linux')return checkLinuxXbox(target,signal,options||{});
   return new Promise(resolve=>{
     if(signal.aborted||!validOwner(target))return resolve(null);
     const child=launch(adapter,[],{shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
@@ -37,8 +58,12 @@ function checkXbox(target,signal,launch=spawn){
 
 // The probe is scoped to the currently shared window. Only successful,
 // current checks enable the host's explicit system-controller offer.
-function xboxPanel({check=checkXbox,now,valid}){
+function xboxPanel({check=checkXbox,now,valid,gate}){
   let pending,last;
+  const open=()=>{
+    if(!gate)return true;
+    try{return !!gate();}catch{return false;}
+  };
   function reset(){
     last=null;pending?.controller.abort();pending=null;
   }
@@ -60,8 +85,8 @@ function xboxPanel({check=checkXbox,now,valid}){
     return record.task;
   }
   return {probe,reset,canOffer(target,token){
-    return valid(target,token)&&last?.target===target&&last.token===token&&
+    return open()&&valid(target,token)&&last?.target===target&&last.token===token&&
       now()-last.at<60000&&last.result.state==='ready'&&Number.isInteger(last.result.free)&&last.result.free>0&&last.result.free<=15;
   }};
 }
-module.exports={xboxPanel,checkXbox};
+module.exports={xboxPanel,checkXbox,checkLinuxXbox};

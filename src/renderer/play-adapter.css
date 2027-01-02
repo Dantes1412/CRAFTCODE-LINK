@@ -47,6 +47,10 @@
 #adapterDriver .field-help {margin-bottom:5px}
 #adapterApps {display:inline-flex;align-items:center;gap:5px;font-size:13px}
 #adapterApps .icon {width:15px;height:15px}
+#virtualPadCard code {display:inline-block;overflow-wrap:anywhere;font-size:12px;line-height:1.5}
+#virtualPadStatus[data-state=enabled] {color:var(--accent)}
+#virtualPadStatus:is([data-state=forced],[data-state=blocked],[data-state=absent]) {color:var(--warning)}
+#virtualPadCard .adapter-actions {padding:0 18px 10px}
 @container (max-width:430px) {
   .adapter-header,.adapter-row,#adapterMode {padding:12px;gap:8px}
   .adapter-mode-buttons {width:100%;flex-wrap:wrap}

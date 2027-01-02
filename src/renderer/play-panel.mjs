@@ -41,9 +41,30 @@ const reasons={
   source:t('Ведущий сменил источник трансляции.','The host changed the shared window.'),
   input:t('Игра перестала принимать ввод.','The game stopped responding to controls.')
 };
+const linuxReasons={
+  'xbox-missing':t('Хелпер link-input не найден. Проверьте установку LINK.','The link-input helper was not found. Check your LINK installation.'),
+  'xbox-untrusted':t('Версию компонента виртуального геймпада подтвердить не удалось.','Unable to verify the virtual gamepad component version.'),
+  'xbox-unavailable':t('Устройство /dev/uinput недоступно. Проверьте систему или установите LINK заново.','/dev/uinput is unavailable. Check the system or reinstall LINK.'),
+  'xbox-disabled':t('Геймпады отключены принудительно. Включите их в Настройки → Геймпады.','Gamepads are force-disabled. Turn them back on in Settings → Controllers.')
+};
 export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,invite,gameView,directTrack,delegationChanged,preserveDirectWatch}){
   let snapshot={peers:[],sharing:false},armed='',disarm=null,accepted='',controller=null,busy=false,xboxOffBusy=false;
   let permissionKey='',seatToken='',capability='',rosterKey='',chromeToken=null;
+  const linux=()=>state.environment?.platform==='linux';
+  const xboxLabel=()=>linux()?t('Виртуальный геймпад','Virtual gamepad'):labels.xbox;
+  const modeLabel=m=>m==='xbox'?xboxLabel():labels[m];
+  const modeDetails=m=>m==='xbox'?xboxLabel():details[m];
+  const reasonText=key=>linux()&&Object.hasOwn(linuxReasons,key)?linuxReasons[key]:reasons[key];
+  const modeLabels={...labels,get xbox(){return xboxLabel();}};
+  function syncPlatformText(){
+    const xboxRadio=modes.find(m=>m.value==='xbox');
+    if(xboxRadio)xboxRadio.parentElement.querySelector('span').textContent=xboxLabel();
+    $('playQuickHint').textContent=linux()?
+      t('LINK подберёт свободные места. Подтвердите заявку одним нажатием. Для геймпада нужна отдельная проверка.',
+        'LINK finds free seats. Confirm a request in one click. A gamepad needs a separate check.'):
+      t('LINK подберёт свободные места. Подтвердите заявку одним нажатием. Для XInput нужна отдельная проверка.',
+        'LINK finds free seats. Confirm a request in one click. XInput needs a separate check.');
+  }
   const btn=$('playBtn'),dialog=$('playDialog'),status=$('playStatus'),bar=$('playBar'),video=$('remoteVideo');
   const frames=freshFrameGate(video,stageChanged);
   let needFrame=false;
@@ -286,11 +307,10 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       t('Панель недоступна. Проверьте подключение к комнате.','Panel unavailable. Check your room connection.');
   };
   const picker=controllerPicker($,t,selectOptions,refresh);
-  const xbox=xboxChoice({$,t,command,refresh,keys:()=>{
+  const xbox=xboxChoice({$,t,command,refresh,platform:()=>state.environment?.platform,keys:()=>{
     const option=modes.find(m=>m.value==='actions');
     if(!option.disabled){option.checked=true;refresh();option.focus();}
   }});
-  modes.find(m=>m.value==='xbox').parentElement.querySelector('span').textContent=labels.xbox;
   const turns=turnPanel({$,t,command,refresh,person,toast,token:()=>state.playToken,take:takeTurn});
   const waitingTurn=()=>!host()&&!local()&&players().find(p=>p.peer===gameHost()&&p.allowed);
   async function takeTurn(){
@@ -317,8 +337,6 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
   const typingDevice=t('Мышь, клавиши и печать','Mouse, keys and typing');
   const endControl=t('Отдать управление','Give up control');
   $('playQuickLabel').textContent=t('Использовать выбор игроков','Use player preferences');
-  $('playQuickHint').textContent=t('LINK подберёт свободные места. Подтвердите заявку одним нажатием. Для XInput нужна отдельная проверка.',
-    'LINK finds free seats. Confirm a request in one click. XInput needs a separate check.');
   $('playCursorLabel').textContent=t('Имя у курсора для всех','Cursor name for everyone');
   $('playPeopleTitle').textContent=t('Участники','Participants');
   $('playPeople').querySelector('summary').title=t('Участники и отклик управления','Participants and control latency');
@@ -379,7 +397,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     refresh();
     if(showManual&&!$('playGrant').hidden)$('playPeer').focus();
   };
-  const seats=seatPanel({$,t,command,refresh,person,labels,quick,review,issues:()=>state.media?.playIssues?.()||[],reconnect:id=>state.media?.reconnectPlay?.(id)});
+  const seats=seatPanel({$,t,command,refresh,person,labels:modeLabels,linux,quick,review,issues:()=>state.media?.playIssues?.()||[],reconnect:id=>state.media?.reconnectPlay?.(id)});
   async function review(s,action){
     if(!players().some(p=>p.channel===s.channel&&p.request?.id===s.request.id))return;
     // Never inherit a previous mouse selection when reviewing a request
@@ -410,13 +428,15 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     if(hasSeat)slots.value=String(requested);
     refresh();
     status.textContent=keysInstead&&option?(hasSeat?
-      t('Выберите XInput для отдельного геймпада или предложите клавиши.','Select XInput for a separate controller or offer keys.'):
+      linux()?t('Выберите виртуальный геймпад для отдельного геймпада или предложите клавиши.','Select Virtual gamepad for a separate controller or offer keys.'):
+        t('Выберите XInput для отдельного геймпада или предложите клавиши.','Select XInput for a separate controller or offer keys.'):
       t('Место занято. Проверьте новое место и предложите клавиши.','Seat taken. Review the new seat and offer keys.')):
       option&&hasSeat?t('Проверьте место и управление. Их можно изменить.','Review the seat and controls. You can change both.'):
       t('Запрошенный вариант недоступен. Предложите другое место или управление.','That option is unavailable. Offer a different seat or control method.');
     (slots.disabled?$('playPeer'):slots).focus();
   }
   function refresh(){
+    syncPlatformText();
     const list=players(),grants=active(),own=local(),isHost=host();
     btn.hidden=!enabled();
     const viewOnly=snapshot.overlay==='view-only'||!!state.playToken&&state.playToken===seatToken&&capability==='view-only';
@@ -471,7 +491,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
         own?.textDisabled&&armed?t('Печать выключена. Попросите новое приглашение','Typing ended. Ask for a new invitation'):
         own?.text&&armed?t('Печать · Ctrl + Shift + P — пауза','Typing · Ctrl + Shift + P to pause'):
         parked?t('Выберите то же окно, чтобы сохранить места','Choose the same window to keep player seats'):
-        onPause?why:waiting&&own.text?typingDevice:waiting?'P'+own.slot+' · '+labels[own.mode]:'';
+        onPause?why:waiting&&own.text?typingDevice:waiting?'P'+own.slot+' · '+modeLabel(own.mode):'';
       if($('playState').textContent!==label)$('playState').textContent=label;
       $('playState').title=isHost?all:label;
       $('playDetail').hidden=!detail;
@@ -498,13 +518,14 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     if(xboxBanner){
       xboxBanner.hidden=!isHost||!xboxActive.length;
       xboxBanner.textContent=isHost&&xboxActive.length?
-        t('XInput активен: ','XInput active: ')+xboxActive.length+t(' из 4',' of 4')+' · '+
-        xboxActive.map(g=>'P'+g.slot+' — '+person(g.peer)+(Number.isInteger(g.xboxIndex)?' · XInput #'+(g.xboxIndex+1):'')).join(', '):'';
+        (linux()?t('Геймпады активны: ','Gamepads active: '):t('XInput активен: ','XInput active: '))+
+        xboxActive.length+t(' из 4',' of 4')+' · '+
+        xboxActive.map(g=>'P'+g.slot+' — '+person(g.peer)+(Number.isInteger(g.xboxIndex)?' · '+(linux()?t('Геймпад #','Gamepad #'):'XInput #')+(g.xboxIndex+1):'')).join(', '):'';
     }
     const xboxOff=$('playXboxOff');
     if(xboxOff){
       xboxOff.hidden=!isHost||!xboxActive.length||typeof api.playDriver!=='function';
-      xboxOff.textContent=t('Отключить XInput','Turn XInput off');
+      xboxOff.textContent=linux()?t('Отключить геймпады','Turn gamepads off'):t('Отключить XInput','Turn XInput off');
       xboxOff.disabled=xboxOffBusy||busy;
     }
     const current=$('playCurrent');
@@ -540,7 +561,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
         current.hidden=false;picker.stop();showPreview(false);
         $('playContext').textContent=person(own.peer);
         current.querySelector('strong').textContent=(own.text||own.textDisabled?assistTitle:'P'+own.slot)+' · '+chip(own);
-        current.querySelector('p').textContent=own.text?typingDevice:details[own.mode]+(own.textDisabled?t(' · Для печати получите новое разрешение',' · Request typing access again'):'');
+        current.querySelector('p').textContent=own.text?typingDevice:modeDetails(own.mode)+(own.textDisabled?t(' · Для печати получите новое разрешение',' · Request typing access again'):'');
         $('playReturn').textContent=resume.hidden?t('К трансляции','Back to stream'):resume.textContent;
         return;
       }
@@ -554,14 +575,19 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       $('playSeat').textContent='P'+own.slot;
       dialog.querySelector('.play-keys > div:last-child span').textContent=own.text?endControl:t('Вернуть ход','Return turn');
       $('playWatch').textContent=own.text?t('Смотреть окно','View window'):t('Смотреть игру','Watch game');
-      $('playDevice').textContent=own.text?typingDevice:own.keysForPad?t('Клавиши · ','Keys · ')+details.actions:details[own.mode];
+      $('playDevice').textContent=own.text?typingDevice:own.keysForPad?t('Клавиши · ','Keys · ')+details.actions:modeDetails(own.mode);
       $('playConsent').textContent=ready&&own.mode==='xbox'?
-        t('Оба стика, курки и кнопки передаются на системный геймпад ведущего. Для продолжения после паузы нажмите «Продолжить».','Both sticks, triggers and buttons go to a system controller on the host PC. After a pause select Resume.'):
+        (linux()?
+          t('Оба стика, курки и кнопки передаются на виртуальный геймпад ведущего. Для продолжения после паузы нажмите «Продолжить». Только для локальных игр без античита: в онлайн-играх с античитом использование может привести к блокировке или бану.','Both sticks, triggers and buttons go to the host’s virtual gamepad. After a pause select Resume. For local games without anti-cheat only: using it in online games with anti-cheat may lead to a block or ban.'):
+          t('Оба стика, курки и кнопки передаются на системный геймпад ведущего. Для продолжения после паузы нажмите «Продолжить».','Both sticks, triggers and buttons go to a system controller on the host PC. After a pause select Resume.')):
         ready&&own.text?
         t('Щёлкните в поле на странице или в документе. Если ведущий разрешил поиск в Chrome, щёлкните по тексту адресной строки, введите запрос и нажмите Enter. Пауза отменяет печать.','Click a field on the page or in a document. If the host allowed Chrome search, click the text in the address bar, type a query and press Enter. Pausing ends typing access.'):
         ready&&own.keysForPad?
-        t('Ваш геймпад будет нажимать клавиши. Проверьте устройство и кнопки. Для отдельного геймпада попросите ведущего выбрать XInput.',
-          'Your controller will send key presses. Check your device and buttons. Ask the host for XInput if you need a separate controller.'):
+        (linux()?
+          t('Ваш геймпад будет нажимать клавиши. Проверьте устройство и кнопки. Для отдельного геймпада попросите ведущего выбрать виртуальный геймпад.',
+            'Your controller will send key presses. Check your device and buttons. Ask the host for a virtual gamepad if you need a separate controller.'):
+          t('Ваш геймпад будет нажимать клавиши. Проверьте устройство и кнопки. Для отдельного геймпада попросите ведущего выбрать XInput.',
+            'Your controller will send key presses. Check your device and buttons. Ask the host for XInput if you need a separate controller.')):
         ready?
         t('Зелёная рамка покажет, когда управление у вас.','A green border shows when you have control.'):
         t('Откройте показ и проверьте окно. Управление включится только с вашего согласия.','Open the stream and check the window. You decide whether to take control afterwards.');
@@ -617,7 +643,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
         seat.textContent=assisting?Array.from(person(g.peer))[0]?.toUpperCase()||'•':'P'+g.slot;
         if(assisting)seat.setAttribute('aria-hidden','true');
         name.textContent=name.title=person(g.peer);name.dir='auto';
-        phase.textContent=g.phase==='returning'?t('Восстанавливаем связь…','Reconnecting…'):chip(g)+' · '+labels[g.mode];info.append(name,phase);
+        phase.textContent=g.phase==='returning'?t('Восстанавливаем связь…','Reconnecting…'):chip(g)+' · '+modeLabel(g.mode);info.append(name,phase);
         end.textContent=t('Отозвать','Revoke');end.className='button button-secondary';
         end.setAttribute('aria-label',end.textContent+' · '+person(g.peer)+(assisting?'':' · P'+g.slot));
         grantFocus.mark(end,'revoke',g);
@@ -631,7 +657,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       let ms=line.parentElement.querySelector('.play-ms');
       if(!ms){ms=document.createElement('small');ms.className='play-ms';line.after(ms);}
       delay(ms,g.responseMs);
-      const device=labels[g.mode]+(Number.isInteger(g.xboxIndex)?' · #'+(g.xboxIndex+1):'')+(g.text?t(' · Печать',' · Typing'):g.textDisabled?t(' · Печать отключена',' · Typing ended'):'');
+      const device=modeLabel(g.mode)+(Number.isInteger(g.xboxIndex)?' · #'+(g.xboxIndex+1):'')+(g.mode==='xbox'&&!linux()?t(' (виртуальный)',' (virtual)'):'')+(g.text?t(' · Печать',' · Typing'):g.textDisabled?t(' · Печать отключена',' · Typing ended'):'');
       line.textContent=chip(g)+' · '+device;
       if(g.textBlocked)line.textContent+=t(' · Выберите поле на странице или в документе',' · Click a field on the page or in a document');
     }
@@ -645,7 +671,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     if(!savingOptions){
       $('playQuickSeats').checked=!!snapshot.quickSeats;$('playNamedCursor').checked=!!snapshot.namedCursor;
     }
-    const reason=viewOnly?reasons['view-only']:state.playToken===seatToken?reasons[capability]:null;
+    const reason=viewOnly?reasons['view-only']:state.playToken===seatToken?reasonText(capability):null;
     $('playSupport').textContent=selected&&!verified?(reason||t('Проверяем совместимость окна…','Checking window compatibility…')):'';
     $('playSupport').hidden=!$('playSupport').textContent;
     $('playGrant').hidden=!selected||!verified||!eligible.length||!!pendingSeats.length;
@@ -697,21 +723,25 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     permissionKey=key;
     $('playTextRow').hidden=!canType;
     $('playTextRow').querySelector('span').textContent=assisting?t('Разрешить печать до паузы','Allow typing until paused'):
-      t('Разрешить печать до паузы в обычных полях Windows и на страницах браузера','Allow typing until paused in supported Windows and web fields');
+      linux()?t('Разрешить печать до паузы в обычных полях и на страницах браузера','Allow typing until paused in supported fields and web pages'):
+        t('Разрешить печать до паузы в обычных полях Windows и на страницах браузера','Allow typing until paused in supported Windows and web fields');
     $('playPadHint').textContent=!selectedMode?(xboxTaken?t('Сначала верните ход у текущего игрока.','Revoke the current turn first.'):
-        t('Выберите «Геймпад XInput» для ещё одного геймпада или верните текущий ход.','Select XInput controller for another gamepad or revoke the current turn.')):
+        linux()?t('Выберите «Виртуальный геймпад» для ещё одного геймпада или верните текущий ход.','Select Virtual gamepad for another gamepad or revoke the current turn.'):
+          t('Выберите «Геймпад XInput» для ещё одного геймпада или верните текущий ход.','Select XInput controller for another gamepad or revoke the current turn.')):
       canSearch?(searchOptIn.checked?
         t('Друг сможет щёлкнуть по адресной строке Chrome и искать по Enter до паузы. В подсказках может быть ваша история.','Your friend can click the Chrome address bar and search with Enter until you pause. Suggestions may show your history.'):
         t('На странице Enter запускает поиск. Адресная строка закрыта.','Enter runs a search on the page. The address bar is off limits.')):
       assisting&&canType?($('playText').checked?
         t('Друг сможет печатать в документе или в поле на странице. Адресная строка и пароли недоступны.','Your friend can type in documents or fields on a page. The address bar and password fields are off limits.'):
         t('Чтобы друг мог набирать текст в документе или на странице, разрешите печать.','Enable typing so your friend can enter text in documents or on web pages.')):
-      selectedMode==='xbox'?t('Только для локальной игры. При потере фокуса геймпад отключается.','For local play only. Leaving the game disconnects the controller.'):
+      selectedMode==='xbox'?(linux()?
+        t('Только для локальных игр без античита. Виртуальный геймпад виден системе; при закрытии LINK или остановке управления он исчезает.','Local games without anti-cheat only. The virtual gamepad is visible to the system; it disappears when LINK closes or control stops.'):
+        t('Только для локальной игры. При потере фокуса геймпад отключается.','For local play only. Leaving the game disconnects the controller.')):
       selectedMode==='pointer'?t('Левая и правая кнопки, прокрутка. Esc оставляет ход у гостя.','Left and right buttons, scrolling. Esc keeps the turn with the guest.'):
       (keysInstead?t('Геймпад → клавиши · ','Controller → keys · '):'')+details[selectedMode]+
       (candidate?.commands?t(' и Esc.',' and Esc.'):'')+
       ($('playText').checked&&canType?t(' Открывайте только доверенные страницы без личных данных.',' Only share trusted pages without private data.'):keysInstead||assisting?'':t(' Можно использовать геймпад.',' A controller can send these keys.'));
-    $('playOfferBtn').textContent=assisting?t('Предложить управление','Offer control'):selectedMode==='xbox'?t('Предложить XInput · P','Offer XInput · P')+$('playSlot').value:keysInstead&&$('playSlot').value&&!candidate.seatPending?
+    $('playOfferBtn').textContent=assisting?t('Предложить управление','Offer control'):selectedMode==='xbox'?(linux()?t('Предложить геймпад · P','Offer gamepad · P'):t('Предложить XInput · P','Offer XInput · P'))+$('playSlot').value:keysInstead&&$('playSlot').value&&!candidate.seatPending?
       t('Предложить клавиши · P','Offer keys · P')+$('playSlot').value:candidate?.seatPending?t('Подключение…','Connecting…'):reviewing&&$('playSlot').value?
       t('Предложить место P','Offer seat P')+$('playSlot').value:t('Предложить ход','Offer a turn');
     $('playOfferBtn').disabled=$('playGrant').hidden||busy||!selected||!verified||!candidate||candidate.seatPending||!slots.length||!selectedMode||selectedMode==='xbox'&&!xboxReady;
@@ -823,7 +853,7 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     }
     if(s.reason&&enabled()&&!(s.reason==='stopped'&&(waitingTurn()||host()&&s.peers.some(p=>p.allowed)))){
       const hostSide=host()!==!!s.remote;
-      let message=reasons[s.reason]||t('Доступ к игре отозван.','Game control revoked.');
+      let message=reasonText(s.reason)||t('Доступ к игре отозван.','Game control revoked.');
       if(s.reason==='focus')message=hostSide?t('Ведущий переключился с игры.','The host switched away from the game.'):t('Гость переключился с игры.','The guest switched away from the game.');
       if(s.reason==='stopped')message=hostSide?t('Ведущий отозвал управление.','The host revoked control.'):t('Гость вернул ход.','The guest returned the turn.');
       if(!host()&&wasOffered.size&&!mine){
@@ -921,7 +951,9 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
     xboxOffBusy=false;
     if(reply?.state!=='ok'&&reply?.state!=='cancelled')status.textContent=reply?.state==='busy'?
       t('Дождитесь завершения другой операции.','Wait for another operation to finish.'):
-      reply?.state==='unsupported'?'':t('Не удалось отключить драйвер XInput. Проверьте состояние в «Настройки → Геймпады».','Could not turn the XInput driver off. Check its state in Settings → Controllers.');
+      reply?.state==='unsupported'?'':linux()?
+        t('Не удалось отключить геймпады. Проверьте состояние в «Настройки → Геймпады».','Could not turn the gamepads off. Check the state in Settings → Controllers.'):
+        t('Не удалось отключить драйвер XInput. Проверьте состояние в «Настройки → Геймпады».','Could not turn the XInput driver off. Check its state in Settings → Controllers.');
     refresh();
   };
   $('playClose').onclick=()=>{close();sidebar(false);btn.focus({preventScroll:true});};
@@ -971,7 +1003,9 @@ export function playPanel({$,tabs,sidebar,state,api,toast,choose,view,visible,in
       slot:Number($('playSlot').value),mode:chosen,...(chosen==='xbox'&&$('playXboxConsent').checked?{confirmXbox:true}:{}),...(!$('playTextRow').hidden&&$('playText').checked?
         {text:true,...(!searchRow.hidden&&searchOptIn.checked&&chromeToken===state.playToken?{addressBar:true}:{})}:{})});
     if(result!==true)status.textContent=result==='shortcut'?t('Сочетание Ctrl + Shift + F9 занято. Управление не выдано.','Ctrl + Shift + F9 is in use. Control was not granted.'):
-      chosen==='xbox'?t('Нет свободного места XInput или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free XInput slot or the player is unavailable. Check free slots and choose another friend.'):
+      chosen==='xbox'?(linux()?
+        t('Нет свободного места для геймпада или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free gamepad slot or the player is unavailable. Check free slots and choose another friend.'):
+        t('Нет свободного места XInput или игрок недоступен. Проверьте свободные места и выберите другого друга.','No free XInput slot or the player is unavailable. Check free slots and choose another friend.')):
       t('Участник или место недоступны. Проверьте соединение.','Player or seat unavailable. Check the connection.');
     busy=false;refresh();
   };

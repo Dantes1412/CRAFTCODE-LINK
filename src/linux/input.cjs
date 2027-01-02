@@ -181,7 +181,7 @@ function openLinuxDevice({target,mode,slot,signal,lost,trackClose,windowFrame=fa
           terminal=line;fail(line);continue;
         }
         live=true;clearTimeout(startTimer);
-        if(!closed)resolve({close,write,key,...(xbox?{xboxIndex:Number(receipt[1])}:{})});
+        if(!closed)resolve({close,write,key,pid:child.pid,...(xbox?{xboxIndex:Number(receipt[1])}:{})});
       }
     });
     try{

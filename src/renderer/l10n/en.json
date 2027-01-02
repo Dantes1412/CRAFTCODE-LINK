@@ -2430,5 +2430,11 @@
   "Звук системы": "System audio",
   "Вывод очищен. Сохранённый файл отчёта остался на диске.": "Output cleared. The saved report file remains on disk.",
   "Драйвер XInput": "XInput driver",
-  "Принудительное отключение убирает виртуальные геймпады у всех приложений до включения обратно. Понадобятся права администратора.": "Force-disable removes the virtual controllers from every app until you turn the driver back on. Administrator approval is required."
+  "Принудительное отключение убирает виртуальные геймпады у всех приложений до включения обратно. Понадобятся права администратора.": "Force-disable removes the virtual controllers from every app until you turn the driver back on. Administrator approval is required.",
+  "Виртуальный геймпад (uinput)": "Virtual gamepad (uinput)",
+  "Гости получают отдельный виртуальный геймпад. Работает до четырёх геймпадов одновременно.": "Guests receive a separate virtual gamepad. Up to four gamepads can work at the same time.",
+  "Отключить геймпады": "Turn gamepads off",
+  "Если нет доступа к /dev/uinput, установите правило udev uaccess один раз через sudo. Для работы LINK права root не нужны.": "If /dev/uinput is not accessible, install the udev uaccess rule once with sudo. LINK does not need root to work.",
+  "Не добавляйте пользователя в группу input: она даёт доступ ко всем устройствам ввода. Правило uaccess выдаёт доступ только активному пользователю.": "Do not add the user to the input group: it grants access to every input device. The uaccess rule grants access only to the active user.",
+  "Только для локальных игр без античита. Виртуальный геймпад виден системе. При закрытии LINK или остановке управления он исчезает.": "Local games without anti-cheat only. The virtual gamepad is visible to the system. It disappears when LINK closes or control stops."
 }
