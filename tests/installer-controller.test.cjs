@@ -18,7 +18,10 @@ test('optional setup opens only controller settings and is excluded from a relea
   assert.doesNotMatch(build,/LINK_HAS_CONTROLLER_SETUP/);
   assert.match(build,/if 'linkPlaytest' in app or .*resources\/gamepad/);
   const main=await read(root,'src/main.cjs');
-  assert.match(main,/enabled:\(\)=>isolatedPlaytest&&process\.platform==='win32'&&process\.arch==='x64'/);
+  assert.match(main,/const controllerEnabled=\(\)=>isolatedPlaytest&&process\.platform==='win32'&&process\.arch==='x64'/);
+  // The Linux virtual-gamepad off switch is marker-based and stays available
+  // outside the playtest; the Windows driver switch remains playtest-only.
+  assert.match(main,/enabled:\(\)=>\(\(process\.platform==='win32'&&isolatedPlaytest&&process\.arch==='x64'\)\|\|process\.platform==='linux'\)/);
   assert.match(main,/const setupGamepad=openGamepad&&installation\.status==='ok'/);
 });
 

@@ -229,7 +229,8 @@ test('Windows recovery refuses to restore an XInput grant when the local setting
   enabled=false;
   await f.rejoin();
   assert.equal(f.host.recovery.saved.size,0);
-  assert.equal(f.local(),null);
+  assert(f.local(),'the host keeps the reconnected guest without a grant');
+  assert.equal(f.local().grant,null);
   assert.equal(f.remote().grant,null);
   assert(f.log.some(s=>s.reason==='xbox-disabled'),'host explains why XInput recovery was refused');
   assert.equal(f.u.view.reason,'xbox-disabled');
@@ -243,7 +244,8 @@ test('Windows recovery refuses to restore an XInput grant when the local setting
   enabled=false;
   assert(g.u.guest.back('host',g.remote().grant.id,g.remote().grant.round));
   await g.flush();
-  assert.equal(g.local(),null);
+  assert(g.local(),'the peer remains after a refused resume');
+  assert.equal(g.local().grant,null);
   assert.equal(g.opened.length,1);
   assert(g.log.some(s=>s.reason==='xbox-disabled'));
 });
