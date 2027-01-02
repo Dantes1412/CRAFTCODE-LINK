@@ -111,7 +111,7 @@ func (p *xboxController) apply(f []int) bool {
 	return true
 }
 
-// Only the VIIPER bus exposes game-triggered feedback; other buses return nil.
+// Buses with game-triggered feedback expose it; other buses return nil.
 func (p *xboxController) feedbackEvents() <-chan [2]byte {
 	if p.bus == nil {
 		return nil

@@ -10,18 +10,21 @@ import (
 	"encoding/binary"
 	"math/bits"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
-// FILE_DEVICE_BUS_EXTENDER, METHOD_BUFFERED, write access.
+// FILE_DEVICE_BUS_EXTENDER, METHOD_BUFFERED, write / read-write access.
 const (
 	busWrite     = 0x2a<<16 | 2<<14
+	busReadWrite = 0x2a<<16 | 3<<14
 	ioctlPlug    = busWrite | 0x801<<2
 	ioctlUnplug  = busWrite | 0x802<<2
 	ioctlVersion = busWrite | 0x803<<2
 	ioctlReady   = busWrite | 0x804<<2
+	ioctlNotify  = busReadWrite | 0xa01<<2
 	ioctlSubmit  = busWrite | 0xa02<<2
 )
 
@@ -39,9 +42,139 @@ type winXboxBus struct {
 	before        uint8
 	index         uint32
 	verified      bool
+	feedback      chan [2]byte
+	notifyMu      sync.Mutex
+	notifyEvent   syscall.Handle
+	notifyPending *syscall.Overlapped
+	notifyDone    chan struct{}
+	notifyRunning bool
+}
+
+func (b *winXboxBus) feedbackEvents() <-chan [2]byte { return b.feedback }
+
+func (b *winXboxBus) startFeedback(serial uint32) {
+	b.notifyMu.Lock()
+	if b.notifyRunning || b.handle == 0 || serial == 0 {
+		b.notifyMu.Unlock()
+		return
+	}
+	event, _, _ := xboxNewEvent.Call(0, 1, 0, 0)
+	if event == 0 {
+		b.notifyMu.Unlock()
+		return
+	}
+	if b.feedback == nil {
+		b.feedback = make(chan [2]byte, 16)
+	}
+	done := make(chan struct{})
+	b.notifyEvent = syscall.Handle(event)
+	b.notifyDone = done
+	b.notifyPending = nil
+	b.notifyRunning = true
+	b.notifyMu.Unlock()
+	go b.readFeedback(serial, done)
+}
+
+// stopFeedback cancels the pending notification IOCTL and waits until the
+// kernel reports completion before releasing the event.
+func (b *winXboxBus) stopFeedback() {
+	b.notifyMu.Lock()
+	if !b.notifyRunning {
+		b.notifyMu.Unlock()
+		return
+	}
+	b.notifyRunning = false
+	done := b.notifyDone
+	if b.notifyPending != nil && b.handle != 0 {
+		syscall.CancelIoEx(b.handle, b.notifyPending)
+	}
+	b.notifyMu.Unlock()
+	<-done
+	b.notifyMu.Lock()
+	event := b.notifyEvent
+	b.notifyEvent, b.notifyPending, b.notifyDone = 0, nil, nil
+	b.notifyMu.Unlock()
+	if event != 0 {
+		syscall.CloseHandle(event)
+	}
+}
+
+func (b *winXboxBus) clearNotifyPending(ov *syscall.Overlapped) {
+	b.notifyMu.Lock()
+	if b.notifyPending == ov {
+		b.notifyPending = nil
+	}
+	b.notifyMu.Unlock()
+}
+
+// readFeedback keeps one notification request in flight; each completion
+// carries the motors of one host-to-device report and needs a fresh request.
+func (b *winXboxBus) readFeedback(serial uint32, done chan struct{}) {
+	defer close(done)
+	b.notifyMu.Lock()
+	handle, event := b.handle, b.notifyEvent
+	b.notifyMu.Unlock()
+	if handle == 0 || event == 0 {
+		return
+	}
+	var buf [xboxNotificationSize]byte
+	overlapped := new(syscall.Overlapped)
+	overlapped.HEvent = event
+	var pinned runtime.Pinner
+	pinned.Pin(&buf[0])
+	pinned.Pin(overlapped)
+	defer pinned.Unpin()
+	for {
+		clear(buf[:])
+		binary.LittleEndian.PutUint32(buf[0:], xboxNotificationSize)
+		binary.LittleEndian.PutUint32(buf[4:], serial)
+		if ok, _, _ := xboxResetEvent.Call(uintptr(event)); ok == 0 {
+			return
+		}
+		overlapped.Internal, overlapped.InternalHigh = 0, 0
+		overlapped.Offset, overlapped.OffsetHigh = 0, 0
+		b.notifyMu.Lock()
+		if !b.notifyRunning || b.handle != handle {
+			b.notifyMu.Unlock()
+			return
+		}
+		b.notifyPending = overlapped
+		err := syscall.DeviceIoControl(handle, ioctlNotify, &buf[0], uint32(len(buf)), &buf[0], uint32(len(buf)), nil, overlapped)
+		b.notifyMu.Unlock()
+		if err != nil && err != syscall.ERROR_IO_PENDING {
+			b.clearNotifyPending(overlapped)
+			return
+		}
+		var received uint32
+		ok, _, _ := xboxGetResult.Call(uintptr(handle), uintptr(unsafe.Pointer(overlapped)), uintptr(unsafe.Pointer(&received)), 1)
+		b.clearNotifyPending(overlapped)
+		if ok == 0 || binary.LittleEndian.Uint32(buf[4:]) != serial {
+			return
+		}
+		motors, valid := xboxNotificationMotors(buf[:])
+		if !valid {
+			return
+		}
+		if b.feedback != nil {
+			select {
+			case b.feedback <- motors:
+			default:
+				// Keep the newest state instead of blocking or queueing stale.
+				select {
+				case <-b.feedback:
+				default:
+				}
+				select {
+				case b.feedback <- motors:
+				default:
+				}
+			}
+		}
+	}
 }
 
 func (b *winXboxBus) close() bool {
+	b.stopFeedback()
 	if b.handle == 0 {
 		return false
 	}
@@ -165,6 +298,7 @@ func (b *winXboxBus) plug(serial uint32, active func() bool) (bool, bool) {
 		return false, err != syscall.Errno(87) // Serial occupied: ERROR_INVALID_PARAMETER
 	}
 	b.serial = serial
+	b.startFeedback(serial)
 	return true, false
 }
 func (b *winXboxBus) waitReady(serial uint32, active func() bool) bool {
@@ -235,6 +369,7 @@ func (b *winXboxBus) unplug(serial uint32) bool {
 	if serial == 0 || serial != b.serial {
 		return false
 	} // zero would mean all targets
+	b.stopFeedback()
 	var msg [8]byte
 	busHeader(msg[:], serial)
 	b.serial = 0
